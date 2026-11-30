@@ -83,7 +83,7 @@ async function loadSection(cursor = null) {
   if (!cursor) el('documents').replaceChildren();
   message.textContent = 'Cargando ' + section.title.toLocaleLowerCase('es') + '…';
   try {
-    const {rows,nextCursor} = await vehiclePage(vehicle.id,kind,cursor);
+    const {rows,nextCursor,legacy} = await vehiclePage(vehicle.id,kind,cursor);
     if (current !== selection) return;
     if (kind === 'documents') return showCategories(rows);
     const loadTrip = async trip => {
@@ -96,7 +96,8 @@ async function loadSection(cursor = null) {
     pageCursor = nextCursor;
     more.hidden = !pageCursor;
     more.textContent = 'Cargar más';
-    message.textContent = el('documents').childElementCount ? '' : nextCursor ? 'Hay más registros por consultar.' : section.empty;
+    message.textContent = el('documents').childElementCount ? (legacy ? 'Vista de las colecciones sincronizadas con la versión anterior del archivo.' : '') :
+      nextCursor ? 'Hay más registros por consultar.' : section.empty;
   } catch (error) {
     if (current !== selection || onAccessError(error)) return;
     message.textContent = error.status === 404 && (kind === 'timeline' || kind === 'trips')

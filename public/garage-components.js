@@ -81,7 +81,7 @@ function routeDiagram(trip) {
   const figure = element('figure','trip-trace');
   const lines = projectRoute(trip.routeSegments);
   if (!lines.length) {
-    figure.append(element('figcaption','route-caption','Este trayecto no tiene posiciones GPS disponibles.'));
+    figure.append(element('figcaption','route-caption',trip.legacy ? 'La versión anterior del archivo no ofrece el recorrido GPS.' : 'Este trayecto no tiene posiciones GPS disponibles.'));
     return figure;
   }
   const svg = document.createElementNS('http://www.w3.org/2000/svg','svg');
@@ -146,6 +146,8 @@ export function eventRecord(vehicle, event, loadTrip, documentsById) {
   body.append(metricList([{label:'Kilometraje',value:metric(event.odometerKm,'km')},
     {label:'Importe',value:amount(event.amountEur)}, ...(event.details || [])]));
   if (event.tripId) body.append(tripDisclosure(event.tripId,loadTrip));
+  if (event.sourceId) body.append(link('Descargar registro original',
+    endpoint('history-content',{vehicle,document:event.sourceId,disposition:'attachment'})));
   const attachments = element('div','attachment-list');
   for (const attachment of event.attachments || []) {
     const doc = documentsById.get(attachment.id) || attachment;

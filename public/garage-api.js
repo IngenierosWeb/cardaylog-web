@@ -22,5 +22,5 @@ export async function vehiclePage(vehicle, section, cursor) {
   const result = section === 'files' ? await request('history', {...query, kind: 'files'}) : await request(section, query);
   const rows = result[sections[section].key];
   if (!Array.isArray(rows)) throw new Error('Invalid collection');
-  return { rows, nextCursor: result.nextCursor || null };
+  return { rows, nextCursor: result.nextCursor || null, legacy:result.legacy === true };
 }
