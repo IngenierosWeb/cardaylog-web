@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import { OAuth2Client } from 'google-auth-library';
 import handler from '../api/portal.js';
+import { amount, duration, metric, physicalDocument, projectRoute, readingDate } from '../public/vehicle-history.js';
 import { allowedDownload, cookie, flowCookie, now, seal, sessionCookie, unseal } from '../lib/security.js';
 
 const key = randomBytes(32);
@@ -129,6 +130,44 @@ test('el historial pagina y solo expone campos autorizados por vehículo', async
   assert.equal(page.body.items[0].summary, '10 km');
   assert.equal(page.body.items[0].internal, undefined);
   assert.equal(page.body.nextCursor, '24');
+});
+
+test('la cronología conserva importes nulos, fechas pendientes y adjuntos sin divulgar rutas del archivo', async t => {
+  t.mock.method(globalThis,'fetch',async (url, opts) => {
+    assert.equal(url.href,api.href + 'v1/web/vehicles/car/timeline?cursor=abc%2Fdef');
+    assert.equal(opts.headers.Authorization,'Bearer synthetic-id-token');
+    return Response.json({events:[{id:'one',type:'refuel',date:null,amountEur:null,attachments:[{id:'doc',title:'Ticket',path:'private'}]}],nextCursor:null});
+  });
+  const result = await invoke({action:'timeline',vehicle:'car',cursor:'abc/def'});
+  const event = result.body.events[0];
+  assert.equal(event.date,null);
+  assert.equal(event.amountEur,null);
+  assert.equal(event.attachments[0].path,undefined);
+  assert.equal((await invoke({action:'trip',vehicle:'car',trip:'../foreign'})).code,400);
+});
+
+test('solo la ficha del trayecto entrega su traza; el resumen solo muestra magnitudes conocidas', async t => {
+  t.mock.method(globalThis,'fetch',async url => {
+    const trip = {id:'sample',distanceKm:0,estimatedLiters:null,routeSegments:[[[40,0],[40.1,0.2]]]};
+    return Response.json(url.pathname.endsWith('/trips') ? {trips:[trip],nextCursor:null} : {trip});
+  });
+  const list = (await invoke({action:'trips',vehicle:'car'})).body.trips;
+  assert.equal(list[0].routeSegments,undefined);
+  const trip = (await invoke({action:'trip',vehicle:'car',trip:'sample'})).body.trip;
+  assert.equal(trip.routeSegments[0].length,2);
+  assert.equal(metric(trip.distanceKm,'km'),'0 km');
+  assert.equal(metric(trip.estimatedLiters,'l'),null);
+  assert.equal(duration(90),'1 min');
+  assert.equal(amount(null),null);
+});
+
+test('dominio distingue originales, fechas parciales y segmentos GPS separados', () => {
+  assert.equal(physicalDocument({mimeType:'image/jpeg',originalName:'source.md'}),false);
+  assert.equal(physicalDocument({mimeType:'image/webp',originalName:'ticket.webp'}),true);
+  assert.equal(readingDate(null),'Fecha pendiente');
+  assert.equal(readingDate('2026-03'),'03/2026');
+  assert.equal(projectRoute([[[40,0],null,[41,0]],[[42,1]]]).length,3);
+  assert.deepEqual(projectRoute(null),[]);
 });
 
 test('el detalle y la descarga de un resultado siguen ligados al vehículo y su sesión', async t => {
