@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
+import { OAuth2Client } from 'google-auth-library';
 import handler from '../api/portal.js';
 import { allowedDownload, cookie, flowCookie, now, seal, sessionCookie, unseal } from '../lib/security.js';
 
@@ -12,7 +13,7 @@ Object.assign(process.env, { PORTAL_ORIGIN: origin, CAR_DAY_LOG_API_ORIGIN: api.
 async function invoke(query, { signedIn = true, headers = {}, method = 'GET' } = {}) {
   const token = seal({ token: 'synthetic-id-token', exp: now() + 600 }, key, sessionCookie);
   const req = { headers: { host: 'portal.example', cookie: signedIn ? cookie(sessionCookie, token, 600).split(';')[0] : '', ...headers }, query, method };
-  const res = { code: 200, headers: {}, status(code) { this.code = code; return this; }, json(body) { this.body = body; return this; }, setHeader(k, v) { this.headers[k] = v; }, end() {} };
+  const res = { code: 200, headers: {}, status(code) { this.code = code; return this; }, json(body) { this.body = body; return this; }, setHeader(k, v) { this.headers[k] = v; }, end(body) { this.body = body; } };
   await handler(req, res);
   return res;
 }
@@ -43,7 +44,7 @@ test('OAuth con Google usa callback fijo, PKCE, nonce y state; callback inválid
   assert.ok(url.searchParams.get('nonce') && url.searchParams.get('state'));
   assert.match(start.headers['Set-Cookie'], /HttpOnly; SameSite=Lax; Secure/);
   const bad = await invoke({ action: 'callback', code: 'unused', state: 'mismatch' });
-  assert.equal(bad.headers.Location, '/?access=retry');
+  assert.equal(bad.headers.Location, '/?access=expired');
 });
 
 test('el listado utiliza token de usuario y conserva el prefijo del archivo', async t => {
@@ -62,7 +63,55 @@ test('rechaza identificadores inválidos y propaga denegaciones del archivo', as
   t.mock.method(globalThis, 'fetch', async () => Response.json({}, { status: 403 }));
   const response = await invoke({ action: 'documents', vehicle: 'demo' });
   assert.equal(response.code, 403);
-  assert.match(response.headers['Set-Cookie'], /Max-Age=0/);
+  assert.equal(response.body.reason, 'access_denied');
+  assert.equal(response.headers['Set-Cookie'], undefined);
+});
+
+test('el retorno crea sesión y permite reintentar el archivo sin repetir Google', async t => {
+  const start = await invoke({ action: 'google' }, { signedIn: false });
+  const auth = new URL(start.headers.Location).searchParams;
+  const headers = { cookie: start.headers['Set-Cookie'].split(';')[0] };
+  const flow = unseal(headers.cookie.slice(flowCookie.length + 1), key, flowCookie);
+  const callback = { action: 'callback', code: 'synthetic', state: auth.get('state') };
+  t.mock.method(OAuth2Client.prototype, 'getToken', async options => {
+    assert.equal(options.codeVerifier, flow.codeVerifier);
+    return { tokens: { id_token: 'synthetic-token' } };
+  });
+  t.mock.method(OAuth2Client.prototype, 'verifyIdToken', async options => {
+    assert.deepEqual(options, { idToken: 'synthetic-token', audience: 'test' });
+    return { getPayload: () => ({ sub: 'synthetic-sub', nonce: auth.get('nonce'), exp: now() + 300 }) };
+  });
+  let upstreamStatus = 401;
+  const fetch = t.mock.method(globalThis, 'fetch', async (_url, options) => {
+    assert.equal(options.headers.Authorization, 'Bearer synthetic-token');
+    return Response.json(upstreamStatus === 200 ? { vehicles: [] } : {}, { status: upstreamStatus });
+  });
+  const cancelled = await invoke({ action: 'callback', state: callback.state, error: 'access_denied' }, { headers });
+  assert.equal(cancelled.headers.Location, '/?access=cancelled');
+  const returned = await invoke(callback, { headers });
+  assert.equal(returned.code, 303);
+  assert.equal(returned.headers.Location, '/?access=connected');
+  assert.equal(fetch.mock.callCount(), 0);
+  const sessionHeaders = { cookie: returned.headers['Set-Cookie'][1].split(';')[0] };
+  for (upstreamStatus of [401, 404, 503]) {
+    const unavailable = await invoke({ action: 'vehicles' }, { headers: sessionHeaders });
+    assert.equal(unavailable.code, 502);
+    assert.equal(unavailable.body.reason, 'archive_unavailable');
+    assert.equal(unavailable.headers['Set-Cookie'], undefined);
+  }
+  upstreamStatus = 403;
+  const forbidden = await invoke({ action: 'vehicles' }, { headers: sessionHeaders });
+  assert.equal(forbidden.code, 403);
+  assert.equal(forbidden.body.reason, 'access_denied');
+  upstreamStatus = 200;
+  assert.deepEqual((await invoke({ action: 'vehicles' }, { headers: sessionHeaders })).body, { vehicles: [] });
+});
+
+test('al abrir un documento con sesión caducada hay una salida al garaje', async () => {
+  const result = await invoke({ action: 'content', vehicle: 'car', document: 'paper', disposition: 'inline' }, { signedIn: false });
+  assert.equal(result.code, 401);
+  assert.match(result.headers['Content-Type'], /text\/html/);
+  assert.match(result.body, /Volver al garaje/);
 });
 
 test('redirige al ticket del backend y rechaza destinos externos', async t => {
