@@ -79,7 +79,8 @@ export default async function handler(req, res) {
   if (req.method !== 'GET') return error(res, 405);
   try {
     if (action === 'google' || action === 'callback') return await login(req, res, config, action);
-    const fail = (status, reason) => action === 'content' ? contentError(res, status) : error(res, status, reason);
+    const download = action === 'content' || action === 'history-content';
+    const fail = (status, reason) => download ? contentError(res, status) : error(res, status, reason);
     const session = unseal(readCookie(req, sessionCookie), config.key, sessionCookie);
     if (!session) return fail(401);
     let path = 'v1/web/vehicles';
@@ -89,6 +90,26 @@ export default async function handler(req, res) {
       if (action === 'content') {
         if (!validId(document) || !['inline', 'attachment'].includes(disposition)) return error(res, 400);
         path += '/' + document + '/link?disposition=' + disposition;
+      }
+    } else if (['history', 'history-content', 'history-detail'].includes(action)) {
+      if (!validId(vehicle)) return error(res, 400);
+      path += '/' + vehicle + '/history';
+      if (action === 'history') {
+        const { kind, cursor } = req.query;
+        if (!['trips', 'results', 'files'].includes(kind)) return error(res, 400);
+        const params = new URLSearchParams({ kind });
+        if (cursor !== undefined) {
+          if (typeof cursor !== 'string' || !/^\d{1,20}$/.test(cursor)) return error(res, 400);
+          params.set('cursor', cursor);
+        }
+        path += '?' + params;
+      } else {
+        if (!validId(document)) return error(res, 400);
+        path += '/' + document;
+        if (download) {
+          if (disposition !== 'attachment') return error(res, 400);
+          path += '/link?disposition=attachment';
+        }
       }
     } else if (action !== 'vehicles') return error(res, 404);
     let upstream;
@@ -105,7 +126,15 @@ export default async function handler(req, res) {
       return fail(502, 'archive_unavailable');
     }
     const data = await upstream.json();
-    if (action === 'content') return redirect(res, allowedDownload(data.url, config.api));
+    if (download) return redirect(res, allowedDownload(data.url, config.api));
+    const historyFields = ({ id, title, date, originalName, mimeType, sizeBytes, summary }) =>
+      ({ id, title, date, originalName, mimeType, sizeBytes, summary });
+    if (action === 'history' && Array.isArray(data.items)) {
+      return res.json({ items: data.items.map(historyFields), nextCursor: data.nextCursor });
+    }
+    if (action === 'history-detail' && data.item) {
+      return res.json({ item: historyFields(data.item), preview: typeof data.preview === 'string' ? data.preview : null, truncated: data.truncated === true });
+    }
     if (action === 'vehicles' && Array.isArray(data.vehicles)) {
       return res.json({ vehicles: data.vehicles.map(({ id, name }) => ({ id, name })) });
     }
@@ -116,7 +145,7 @@ export default async function handler(req, res) {
     return error(res, 502);
   } catch {
     if (action === 'callback') return redirect(res, '/?access=retry');
-    if (action === 'content') return contentError(res, 502);
+    if (action === 'content' || action === 'history-content') return contentError(res, 502);
     return error(res, 502);
   }
 }
