@@ -170,6 +170,57 @@ test('dominio distingue originales, fechas parciales y segmentos GPS separados',
   assert.deepEqual(projectRoute(null),[]);
 });
 
+test('un archivo v1 devuelve los hechos internos y solo enlaza evidencias inequívocas',async t=>{
+  const file={id:'inspection',originalName:'07-datos-itv.json'};
+  const routes=new Map([
+    ['/timeline',[404,{}]], ['/history?kind=results',[200,{items:[file],nextCursor:null}]],
+    ['/history/inspection',[200,{truncated:false,preview:JSON.stringify({inspections:[
+      {date:'2022-10-24',km:100,result:'Favorable',photo:'photo.jpg'},
+      {date:'2024-01-03',km:170,photo:'duplicate.jpg'}]})}]],
+    ['/documents',[200,{documents:['photo.jpg','duplicate.jpg','duplicate.jpg'].map((originalName,i)=>({id:'doc'+i,originalName}))}]]
+  ]);
+  t.mock.method(globalThis,'fetch',async(url,opts)=>{
+    assert.equal(opts.headers.Authorization,'Bearer synthetic-id-token');
+    const route=url.href.slice((api.href+'v1/web/vehicles/car').length);
+    const [status,data]=routes.get(route);
+    return Response.json(data,{status});
+  });
+  let response=await invoke({action:'timeline',vehicle:'car'});
+  assert.equal(response.body.legacy,true);
+  assert.deepEqual(response.body.events.map(row=>row.odometerKm),[170,100]);
+  assert.deepEqual(response.body.events.map(row=>row.attachments.length),[0,1]);
+  routes.set('/history?kind=results',[403,{}]);
+  response=await invoke({action:'timeline',vehicle:'car'});
+  assert.equal(response.code,403);
+  assert.equal(response.body.reason,'access_denied');
+});
+
+test('el índice antiguo truncado se obtiene por ticket acotado y sin reenviar la identidad',async t=>{
+  const data=JSON.stringify({documentos:[{id:'bill',fecha:'2026-03-01',tipo_impreso:'Factura',total_centimos:2143,
+    incluir_en_totales:true,kilometraje_impreso:145,kilometraje_utilizable:false}],privateField:'private'});
+  const size=Buffer.byteLength(data);
+  const prefix=api.href+'v1/web/vehicles/car';
+  const ticket=api.href+'v1/web/download/ephemeral';
+  t.mock.method(globalThis,'fetch',async(url,options)=>{
+    if (url===ticket) {
+      assert.equal(options.headers,undefined);
+      return new Response(data,{headers:{'content-length':String(size)}});
+    }
+    assert.equal(options.headers.Authorization,'Bearer synthetic-id-token');
+    const path=url.href.slice(prefix.length);
+    if(path==='/timeline') return Response.json({},{status:404});
+    if(path==='/documents') return Response.json({documents:[]});
+    if(path==='/history?kind=results') return Response.json({items:[{id:'old',originalName:'01-historial-mantenimiento.json',sizeBytes:size}]});
+    if(path==='/history/old') return Response.json({truncated:true,preview:'{'});
+    assert.equal(path,'/history/old/link?disposition=attachment');
+    return Response.json({url:ticket});
+  });
+  const response=await invoke({action:'timeline',vehicle:'car'});
+  assert.equal(response.body.events[0].amountEur,21.43);
+  assert.equal(response.body.events[0].odometerKm,null);
+  assert.equal(JSON.stringify(response.body).includes('privateField'),false);
+});
+
 test('el detalle y la descarga de un resultado siguen ligados al vehículo y su sesión', async t => {
   const path = api.href + 'v1/web/vehicles/car/history/result1';
   const ticket = api.href + 'v1/web/download/short-lived';
