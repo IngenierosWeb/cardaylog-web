@@ -1,31 +1,13 @@
+import { element, eventRecord, tripRecord, documentRecord, technicalRecord } from './garage-components.js';
+import { sections, request, vehiclePage } from './garage-api.js';
+import { physicalDocument, documentCategory } from './vehicle-history.js';
+
 const el = id => document.getElementById(id);
-const status = el('status');
-const garage = el('garage');
-const login = el('login');
-let selection = 0;
-let selectedVehicle, pageCursor;
-let selectedKind = 'documents';
-const sectionLabels = { documents: 'documentos', trips: 'trayectos', results: 'resultados', files: 'archivos' };
-
-function endpoint(action, args = {}) {
-  return '/api/portal?' + new URLSearchParams({ action, ...args });
-}
-
-async function request(action, args) {
-  const response = await fetch(endpoint(action, args), { cache: 'no-store' });
-  if (!response.ok) {
-    const body = await response.json().catch(() => null);
-    throw Object.assign(new Error(), { status: response.status, reason: body?.reason });
-  }
-  return response.json();
-}
-
-function element(tag, className, text) {
-  const node = document.createElement(tag);
-  node.className = className;
-  node.textContent = text;
-  return node;
-}
+const status = el('status'), garage = el('garage'), login = el('login');
+let selection = 0, selectedVehicle, pageCursor;
+let selectedKind = 'timeline';
+let documents = [];
+let documentsById = new Map();
 
 function signedOut(message) {
   selection++;
@@ -48,96 +30,84 @@ function garageUnavailable(message, retry = true) {
   el('retry').hidden = !retry;
 }
 
-function docRow(vehicle, doc, kind) {
-  const row = document.createElement('li');
-  const copy = document.createElement('div');
-  const previewable = doc.mimeType === 'application/pdf' || ['image/jpeg', 'image/png', 'image/webp'].includes(doc.mimeType);
-  const extension = (doc.originalName || '').match(/\.([a-z0-9]{1,6})$/i)?.[1]?.toUpperCase();
-  const format = doc.mimeType === 'application/pdf' ? 'PDF' : doc.mimeType?.startsWith('image/') ? 'Imagen' : extension;
-  const date = /^\d{4}-\d{2}-\d{2}/.test(doc.date || '') ? doc.date.slice(0, 10).split('-').reverse().join('/') : '';
-  const size = Number.isFinite(doc.sizeBytes) ? new Intl.NumberFormat('es', { maximumFractionDigits: 1 }).format(doc.sizeBytes / 1024) + ' kB' : '';
-  copy.append(element('p', 'title', doc.title || doc.originalName || 'Documento'), element('p', 'meta', [format, date, size].filter(Boolean).join(' · ')));
-  const actions = element('div', 'actions', '');
-  if (doc.summary) copy.append(element('p', 'summary', doc.summary));
-  if (kind !== 'documents') {
-    const detail = element('details', 'record-details', '');
-    detail.append(element('summary', 'action', 'Ver detalle'));
-    const content = element('div', 'record-preview', '');
-    detail.append(content);
-    let loaded = false;
-    detail.addEventListener('toggle', async () => {
-      if (!detail.open || loaded) return;
-      loaded = true;
-      const current = selection;
-      content.textContent = 'Cargando detalle…';
-      try {
-        const data = await request('history-detail', { vehicle, document: doc.id });
-        content.replaceChildren(element('pre', '', data.preview || 'Sin vista previa de texto. Puedes descargar el archivo.'));
-        if (data.truncated) content.append(element('p', 'meta', 'Vista previa parcial. Descarga el archivo para consultar el resto.'));
-      } catch (error) {
-        if (current !== selection) return;
-        if (error.status === 401) return signedOut('La sesión ha caducado. Vuelve a acceder.');
-        if (error.status === 403) return garageUnavailable('Tu cuenta ya no tiene acceso a este registro.');
-        loaded = false;
-        content.textContent = 'No se pudo cargar el detalle. Cierra y abre el detalle para reintentar.';
-      }
-    });
-    copy.append(detail);
-  }
-  for (const [disposition, label] of [['inline', 'Abrir'], ['attachment', 'Descargar']]) {
-    if (disposition === 'inline' && (!previewable || kind !== 'documents')) continue;
-    const link = element('a', 'action', label);
-    link.href = endpoint(kind === 'documents' ? 'content' : 'history-content', { vehicle, document: doc.id, disposition });
-    link.target = '_blank';
-    link.rel = 'noopener noreferrer';
-    link.setAttribute('aria-label', label + ' ' + (doc.title || doc.originalName || 'documento'));
-    actions.append(link);
-  }
-  row.append(copy, actions);
-  return row;
-}
-
 function choose(vehicle, button) {
   selectedVehicle = vehicle;
-  selectedKind = 'documents';
-  for (const item of el('vehicles').children) item.setAttribute('aria-pressed', String(item === button));
+  selectedKind = 'timeline';
+  documents = [];
+  documentsById = new Map();
+  for (const other of el('vehicles').children) other.setAttribute('aria-pressed',String(other === button));
   el('files').hidden = false;
   el('files-title').textContent = vehicle.name;
   return loadSection();
 }
 
+function onAccessError(error) {
+  if (error.status === 401) {
+    signedOut('La sesión ha caducado. Vuelve a acceder.');
+    return true;
+  }
+  if (error.status === 403) {
+    garageUnavailable('Tu cuenta ya no tiene acceso a este vehículo. Consulta de nuevo el garaje o cambia de cuenta.');
+    return true;
+  }
+  return false;
+}
+
+function displayDocuments() {
+  const category = el('category').value;
+  const filtered = documents.filter(doc => !category || documentCategory(doc) === category);
+  el('documents').replaceChildren(...filtered.map(doc => documentRecord(selectedVehicle.id,doc)));
+  el('file-status').textContent = filtered.length ? '' : sections.documents.empty;
+}
+
+function showCategories(rows) {
+  documents = rows.filter(physicalDocument);
+  documentsById = new Map(documents.map(doc => [doc.id,doc]));
+  const categories = [...new Set(documents.map(documentCategory))].sort((a,b) => a.localeCompare(b,'es'));
+  const all = element('option','','Todas'); all.value = '';
+  el('category').replaceChildren(all,...categories.map(name => { const option = element('option','',name); option.value = name; return option; }));
+  el('category-filter').hidden = categories.length < 2;
+  displayDocuments();
+}
+
 async function loadSection(cursor = null) {
-  const current = ++selection;
-  const vehicle = selectedVehicle;
+  const current = ++selection, vehicle = selectedVehicle;
   if (!vehicle) return;
-  const kind = selectedKind, labels = sectionLabels[kind];
-  for (const item of el('sections').children) item.setAttribute('aria-pressed', String(item.dataset.kind === kind));
-  const more = el('load-page');
+  const kind = selectedKind, section = sections[kind];
+  el('section-title').textContent = section.title;
+  for (const tab of el('sections').children) tab.setAttribute('aria-pressed', String(tab.dataset.kind === kind));
+  const more = el('load-page'), message = el('file-status');
+  el('category-filter').hidden = true;
   more.hidden = true;
   pageCursor = cursor;
   if (!cursor) el('documents').replaceChildren();
-  const message = el('file-status');
-  message.textContent = 'Cargando ' + labels + '…';
+  message.textContent = 'Cargando ' + section.title.toLocaleLowerCase('es') + '…';
   try {
-    const data = kind === 'documents' ? await request('documents', { vehicle: vehicle.id }) :
-      await request('history', { vehicle: vehicle.id, kind, ...(cursor ? { cursor } : {}) });
+    const {rows,nextCursor} = await vehiclePage(vehicle.id,kind,cursor);
     if (current !== selection) return;
-    const items = kind === 'documents' ? data.documents : data.items;
-    el('documents').append(...items.map(doc => docRow(vehicle.id, doc, kind)));
-    pageCursor = data.nextCursor || null;
+    if (kind === 'documents') return showCategories(rows);
+    const loadTrip = async trip => {
+      try { return (await request('trip',{vehicle:vehicle.id,trip})).trip; }
+      catch (error) { if (selectedVehicle?.id === vehicle.id) onAccessError(error); throw error; }
+    };
+    const render = kind === 'timeline' ? row => eventRecord(vehicle.id,row,loadTrip,documentsById) :
+      kind === 'trips' ? row => tripRecord(row,loadTrip) : row => technicalRecord(vehicle.id,row);
+    el('documents').append(...rows.map(render));
+    pageCursor = nextCursor;
     more.hidden = !pageCursor;
     more.textContent = 'Cargar más';
-    const hasItems = el('documents').childElementCount > 0;
-    message.textContent = hasItems ? '' : pageCursor ? 'Hay más registros por consultar.' : 'No hay ' + labels + ' sincronizados para este vehículo.';
+    message.textContent = el('documents').childElementCount ? '' : nextCursor ? 'Hay más registros por consultar.' : section.empty;
   } catch (error) {
-    if (current !== selection) return;
-    if (error.status === 401) return signedOut('La sesión ha caducado. Vuelve a acceder.');
-    if (error.status === 403) return garageUnavailable('Tu cuenta de Google ya no tiene acceso a este vehículo. Consulta de nuevo el garaje o cierra la sesión para cambiar de cuenta.');
-    message.textContent = 'No se han podido cargar los ' + labels + '.';
-    more.textContent = 'Volver a intentar';
-    more.hidden = false;
+    if (current !== selection || onAccessError(error)) return;
+    message.textContent = error.status === 404 && (kind === 'timeline' || kind === 'trips')
+      ? 'El archivo aún no ofrece esta vista. Puedes consultar los documentos y los archivos técnicos sincronizados.'
+      : 'No se pudo cargar esta sección.';
+    more.textContent = 'Volver a intentar'; more.hidden = false;
   }
 }
+
+el('category').addEventListener('change',displayDocuments);
+el('viewer').addEventListener('close',() => el('original').replaceChildren());
 
 async function start() {
   el('retry').hidden = true;
