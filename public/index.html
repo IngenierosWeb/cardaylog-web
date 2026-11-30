@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#163a3b">
+  <title>CarDayLog · Mis vehículos</title>
+  <link rel="stylesheet" href="/site.css">
+  <script type="module" src="/portal.js"></script>
+</head>
+<body>
+  <header><div class="frame top"><a class="brand" href="/"><span class="mark" aria-hidden="true">C</span>CarDayLog</a><button id="logout" class="quiet" hidden>Cerrar sesión</button></div></header>
+  <main class="frame">
+    <p id="status" role="status" aria-live="polite">Cargando el garaje…</p>
+    <section id="login" class="welcome" hidden>
+      <div><h1>Los papeles de tu vehículo.</h1><p>Consulta tu ficha técnica, permiso de circulación y otros documentos desde el móvil o el ordenador.</p>
+      <a href="/auth/google" class="primary">Continuar con Google <span aria-hidden="true">↗</span></a><p class="hint">Accede con tu cuenta invitada.</p></div>
+      <div class="art" aria-hidden="true"><div class="folder"><div class="sheet"></div><div class="pocket"><span>CarDayLog</span></div></div></div>
+    </section>
+    <section id="garage" hidden>
+      <h1>Mis vehículos</h1><div id="vehicles" role="group" aria-label="Seleccionar vehículo"></div>
+      <section id="files" aria-labelledby="files-title" hidden><h2 id="files-title">Documentación</h2><p id="file-status" role="status"></p><ul id="documents"></ul></section>
+    </section>
+    <button id="retry" class="quiet" hidden>Volver a intentar</button>
+    <noscript>Activa JavaScript para acceder a tus vehículos.</noscript>
+  </main>
+</body>
+</html>
