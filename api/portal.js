@@ -154,8 +154,9 @@ export default async function handler(req, res) {
       return res.json({ vehicles: data.vehicles.map(({ id, name }) => ({ id, name })) });
     }
     if (action === 'documents' && Array.isArray(data.documents)) {
-      return res.json({ documents: data.documents.map(({ id, title, category, date, originalName, mimeType, sizeBytes }) =>
-        ({ id, title, category, date, originalName, mimeType, sizeBytes })) });
+      return res.json({ documents: data.documents.map(({ id, title, category, date, originalName, mimeType, sizeBytes, relatedEvents }) =>
+        ({ id, title, category, date, originalName, mimeType, sizeBytes, relatedEvents:
+          (Array.isArray(relatedEvents) ? relatedEvents : []).map(({title,date,type}) => ({title,date,type})) })) });
     }
     return error(res, 502);
   } catch {
