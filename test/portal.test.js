@@ -114,6 +114,41 @@ test('al abrir un documento con sesión caducada hay una salida al garaje', asyn
   assert.match(result.body, /Volver al garaje/);
 });
 
+test('el historial pagina y solo expone campos autorizados por vehículo', async t => {
+  const record = { id: 'trip1', title: 'Trayecto', summary: '10 km', internal: 'private' };
+  const fetch = t.mock.method(globalThis, 'fetch', async (url, opts) => {
+    assert.equal(opts.headers.Authorization, 'Bearer synthetic-id-token');
+    assert.equal(url.href, api.href + 'v1/web/vehicles/car/history?kind=trips&cursor=12');
+    return Response.json({ items: [record], nextCursor: '24' });
+  });
+  for (const extra of [{ kind: 'other' }, { cursor: '../../private' }, { vehicle: '../another' }]) {
+    assert.equal((await invoke({ action: 'history', vehicle: 'car', kind: 'trips', ...extra })).code, 400);
+  }
+  assert.equal(fetch.mock.callCount(), 0);
+  const page = await invoke({ action: 'history', vehicle: 'car', kind: 'trips', cursor: '12' });
+  assert.equal(page.body.items[0].summary, '10 km');
+  assert.equal(page.body.items[0].internal, undefined);
+  assert.equal(page.body.nextCursor, '24');
+});
+
+test('el detalle y la descarga de un resultado siguen ligados al vehículo y su sesión', async t => {
+  const path = api.href + 'v1/web/vehicles/car/history/result1';
+  const ticket = api.href + 'v1/web/download/short-lived';
+  t.mock.method(globalThis, 'fetch', async (url, opts) => {
+    assert.equal(opts.headers.Authorization, 'Bearer synthetic-id-token');
+    if (url.href === path) return Response.json({ item: { id: 'result1' }, preview: 'RPM,tiempo', truncated: true });
+    assert.equal(url.href, path + '/link?disposition=attachment');
+    return Response.json({ url: ticket });
+  });
+  const args = { vehicle: 'car', document: 'result1' };
+  assert.equal((await invoke({ ...args, action: 'history-detail' }, { signedIn: false })).code, 401);
+  const detail = await invoke({ ...args, action: 'history-detail' });
+  assert.equal(detail.body.preview, 'RPM,tiempo');
+  assert.equal(detail.body.truncated, true);
+  const download = await invoke({ ...args, action: 'history-content', disposition: 'attachment' });
+  assert.equal(download.headers.Location, ticket);
+});
+
 test('redirige al ticket del backend y rechaza destinos externos', async t => {
   const url = api.href + 'v1/web/download/short-lived';
   t.mock.method(globalThis, 'fetch', async (input) => {
