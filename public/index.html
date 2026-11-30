@@ -18,22 +18,28 @@
       <div class="art" aria-hidden="true"><div class="folder"><div class="sheet"></div><div class="pocket"><span>CarDayLog</span></div></div></div>
     </section>
     <section id="garage" hidden>
-      <h1>Mis vehículos</h1><div id="vehicles" role="group" aria-label="Seleccionar vehículo"></div>
+      <div id="vehicles" role="group" aria-label="Seleccionar vehículo"></div>
       <section id="files" aria-labelledby="files-title" hidden>
-        <h2 id="files-title">Historial</h2>
-        <div id="sections" role="group" aria-label="Tipo de información">
-          <button class="vehicle" type="button" data-kind="documents">Documentos</button>
+        <h1 id="files-title" class="vehicle-heading">Mi vehículo</h1>
+        <div id="sections" class="section-nav" role="group" aria-label="Tipo de información">
+          <button class="vehicle" type="button" data-kind="timeline">Historial</button>
           <button class="vehicle" type="button" data-kind="trips">Trayectos</button>
-          <button class="vehicle" type="button" data-kind="results">Resultados</button>
-          <button class="vehicle" type="button" data-kind="files">Archivos</button>
+          <button class="vehicle" type="button" data-kind="documents">Documentos</button>
+          <button class="vehicle" type="button" data-kind="files">Archivos técnicos</button>
         </div>
+        <h2 id="section-title">Historial</h2>
+        <label id="category-filter" hidden>Categoría <select id="category"></select></label>
         <p id="file-status" role="status"></p>
-        <ul id="documents"></ul>
+        <ul id="documents" class="record-list"></ul>
         <button id="load-page" class="quiet" type="button" hidden>Cargar más</button>
       </section>
     </section>
     <button id="retry" class="quiet" hidden>Volver a intentar</button>
     <noscript>Activa JavaScript para acceder a tus vehículos.</noscript>
   </main>
+  <dialog id="viewer" class="document-viewer" aria-labelledby="viewer-title">
+    <header><h2 id="viewer-title">Documento</h2><form method="dialog"><button class="quiet">Cerrar</button></form></header>
+    <div id="original"></div><div id="viewer-actions" class="record-actions"></div>
+  </dialog>
 </body>
 </html>

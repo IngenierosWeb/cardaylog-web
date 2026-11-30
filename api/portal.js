@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { OAuth2Client, CodeChallengeMethod } from 'google-auth-library';
+import { timelineEvent, tripView } from '../lib/read-model.js';
 import { allowedDownload, cookie, flowCookie, now, readCookie, seal, sessionCookie, settings, unseal, validId } from '../lib/security.js';
 
 function redirect(res, destination) {
@@ -91,6 +92,17 @@ export default async function handler(req, res) {
         if (!validId(document) || !['inline', 'attachment'].includes(disposition)) return error(res, 400);
         path += '/' + document + '/link?disposition=' + disposition;
       }
+    } else if (['timeline','trips','trip'].includes(action)) {
+      if (!validId(vehicle)) return error(res,400);
+      path += '/' + vehicle + '/' + (action === 'timeline' ? 'timeline' : 'trips');
+      if (action === 'trip') {
+        if (!validId(req.query.trip)) return error(res,400);
+        path += '/' + req.query.trip;
+      } else if (req.query.cursor !== undefined) {
+        const cursor = req.query.cursor;
+        if (typeof cursor !== 'string' || !cursor.length || cursor.length > 1024) return error(res,400);
+        path += '?' + new URLSearchParams({cursor});
+      }
     } else if (['history', 'history-content', 'history-detail'].includes(action)) {
       if (!validId(vehicle)) return error(res, 400);
       path += '/' + vehicle + '/history';
@@ -127,6 +139,9 @@ export default async function handler(req, res) {
     }
     const data = await upstream.json();
     if (download) return redirect(res, allowedDownload(data.url, config.api));
+    if (action === 'timeline' && Array.isArray(data.events)) return res.json({events:data.events.map(timelineEvent),nextCursor:data.nextCursor});
+    if (action === 'trips' && Array.isArray(data.trips)) return res.json({trips:data.trips.map(trip => tripView(trip,false)),nextCursor:data.nextCursor});
+    if (action === 'trip' && data.trip) return res.json({trip:tripView(data.trip,true)});
     const historyFields = ({ id, title, date, originalName, mimeType, sizeBytes, summary }) =>
       ({ id, title, date, originalName, mimeType, sizeBytes, summary });
     if (action === 'history' && Array.isArray(data.items)) {
