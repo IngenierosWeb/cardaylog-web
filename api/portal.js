@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { OAuth2Client, CodeChallengeMethod } from 'google-auth-library';
 import { timelineEvent, tripView } from '../lib/read-model.js';
+import { legacyView } from '../lib/legacy-journal.js';
 import { allowedDownload, cookie, flowCookie, now, readCookie, seal, sessionCookie, settings, unseal, validId } from '../lib/security.js';
 
 function redirect(res, destination) {
@@ -131,6 +132,15 @@ export default async function handler(req, res) {
       return fail(502, 'archive_unavailable');
     }
     if (!upstream.ok) {
+      if (upstream.status === 404 && ['timeline','trips','trip'].includes(action)) {
+        const read = suffix => backend(config,session.token,'v1/web/vehicles/'+vehicle+suffix);
+        try { return res.json(await legacyView({action,trip:req.query.trip,cursor:req.query.cursor,read,api:config.api})); }
+        catch (cause) {
+          if (cause.status === 403) return fail(403,'access_denied');
+          if (cause.status === 400 || cause.status === 404) return fail(cause.status);
+          return fail(502,'archive_unavailable');
+        }
+      }
       console.warn('Archive request rejected', action, upstream.status);
       if (upstream.status === 403) return fail(403, 'access_denied');
       if (upstream.status === 404 && action !== 'vehicles') return fail(404);
