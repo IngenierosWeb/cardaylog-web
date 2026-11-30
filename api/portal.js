@@ -7,8 +7,18 @@ function redirect(res, destination) {
   res.status(303).end();
 }
 
-function error(res, status) {
-  return res.status(status).json({ error: status });
+function error(res, status, reason) {
+  return res.status(status).json({ error: status, reason });
+}
+
+function contentError(res, status) {
+  const message = {
+    401: 'Tu sesión ha caducado.',
+    403: 'Tu cuenta no tiene acceso a este documento.',
+    404: 'El documento ya no está disponible.'
+  }[status] || 'No se pudo abrir el documento. Vuelve al garaje para reintentar.';
+  res.setHeader('Content-Type', 'text/html; charset=utf-8');
+  return res.status(status).end('<!doctype html><html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Documento · CarDayLog</title><link rel="stylesheet" href="/site.css"><main class="frame"><h1>CarDayLog</h1><p>' + message + '</p><a class="action" href="/">Volver al garaje</a></main></html>');
 }
 
 async function backend(config, token, path) {
@@ -33,23 +43,25 @@ async function login(req, res, config, action) {
   }
   const flow = unseal(readCookie(req, flowCookie), config.key, flowCookie);
   res.setHeader('Set-Cookie', [cookie(flowCookie), cookie(sessionCookie)]);
-  if (!flow || flow.state !== req.query.state || typeof req.query.code !== 'string') {
+  if (!flow || flow.state !== req.query.state) return redirect(res, '/?access=expired');
+  if (req.query.error === 'access_denied') return redirect(res, '/?access=cancelled');
+  if (typeof req.query.code !== 'string') return redirect(res, '/?access=retry');
+  let tokens, ticket;
+  try {
+    ({ tokens } = await client.getToken({ code: req.query.code, codeVerifier: flow.codeVerifier }));
+    ticket = await client.verifyIdToken({ idToken: tokens.id_token, audience: config.clientId });
+  } catch {
+    console.warn('Google token exchange or verification failed');
     return redirect(res, '/?access=retry');
   }
-  const { tokens } = await client.getToken({ code: req.query.code, codeVerifier: flow.codeVerifier });
-  const ticket = await client.verifyIdToken({ idToken: tokens.id_token, audience: config.clientId });
   const claims = ticket.getPayload();
   if (!claims?.sub || claims.nonce !== flow.nonce || claims.exp <= now()) return redirect(res, '/?access=retry');
-  const access = await backend(config, tokens.id_token, 'v1/web/vehicles');
-  if (!access.ok) {
-    return redirect(res, access.status === 403 ? '/?access=denied' : '/?access=retry');
-  }
   const exp = Math.min(claims.exp, now() + 3600);
   const value = seal({ token: tokens.id_token, exp }, config.key, sessionCookie);
   const session = cookie(sessionCookie, value, exp - now());
   if (Buffer.byteLength(session) > 4096) throw new Error('Session too large');
   res.setHeader('Set-Cookie', [cookie(flowCookie), session]);
-  return redirect(res, '/');
+  return redirect(res, '/?access=connected');
 }
 
 export default async function handler(req, res) {
@@ -67,8 +79,9 @@ export default async function handler(req, res) {
   if (req.method !== 'GET') return error(res, 405);
   try {
     if (action === 'google' || action === 'callback') return await login(req, res, config, action);
+    const fail = (status, reason) => action === 'content' ? contentError(res, status) : error(res, status, reason);
     const session = unseal(readCookie(req, sessionCookie), config.key, sessionCookie);
-    if (!session) return error(res, 401);
+    if (!session) return fail(401);
     let path = 'v1/web/vehicles';
     if (action === 'documents' || action === 'content') {
       if (!validId(vehicle)) return error(res, 400);
@@ -78,10 +91,18 @@ export default async function handler(req, res) {
         path += '/' + document + '/link?disposition=' + disposition;
       }
     } else if (action !== 'vehicles') return error(res, 404);
-    const upstream = await backend(config, session.token, path);
+    let upstream;
+    try {
+      upstream = await backend(config, session.token, path);
+    } catch {
+      return fail(502, 'archive_unavailable');
+    }
     if (!upstream.ok) {
-      if ([401, 403].includes(upstream.status)) res.setHeader('Set-Cookie', cookie(sessionCookie));
-      return error(res, [400, 401, 403, 404, 429].includes(upstream.status) ? upstream.status : 502);
+      console.warn('Archive request rejected', action, upstream.status);
+      if (upstream.status === 403) return fail(403, 'access_denied');
+      if (upstream.status === 404 && action !== 'vehicles') return fail(404);
+      if (upstream.status === 429) return fail(429, 'archive_unavailable');
+      return fail(502, 'archive_unavailable');
     }
     const data = await upstream.json();
     if (action === 'content') return redirect(res, allowedDownload(data.url, config.api));
@@ -95,6 +116,7 @@ export default async function handler(req, res) {
     return error(res, 502);
   } catch {
     if (action === 'callback') return redirect(res, '/?access=retry');
+    if (action === 'content') return contentError(res, 502);
     return error(res, 502);
   }
 }
