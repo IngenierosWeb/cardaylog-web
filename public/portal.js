@@ -3,6 +3,9 @@ const status = el('status');
 const garage = el('garage');
 const login = el('login');
 let selection = 0;
+let selectedVehicle, pageCursor;
+let selectedKind = 'documents';
+const sectionLabels = { documents: 'documentos', trips: 'trayectos', results: 'resultados', files: 'archivos' };
 
 function endpoint(action, args = {}) {
   return '/api/portal?' + new URLSearchParams({ action, ...args });
@@ -26,6 +29,7 @@ function element(tag, className, text) {
 
 function signedOut(message) {
   selection++;
+  selectedVehicle = null;
   garage.hidden = true;
   el('logout').hidden = true;
   el('files').hidden = true;
@@ -44,17 +48,46 @@ function garageUnavailable(message, retry = true) {
   el('retry').hidden = !retry;
 }
 
-function docRow(vehicle, doc) {
+function docRow(vehicle, doc, kind) {
   const row = document.createElement('li');
   const copy = document.createElement('div');
-  const format = doc.mimeType === 'application/pdf' ? 'PDF' : doc.mimeType?.startsWith('image/') ? 'Imagen' : '';
+  const previewable = doc.mimeType === 'application/pdf' || ['image/jpeg', 'image/png', 'image/webp'].includes(doc.mimeType);
+  const extension = (doc.originalName || '').match(/\.([a-z0-9]{1,6})$/i)?.[1]?.toUpperCase();
+  const format = doc.mimeType === 'application/pdf' ? 'PDF' : doc.mimeType?.startsWith('image/') ? 'Imagen' : extension;
   const date = /^\d{4}-\d{2}-\d{2}/.test(doc.date || '') ? doc.date.slice(0, 10).split('-').reverse().join('/') : '';
   const size = Number.isFinite(doc.sizeBytes) ? new Intl.NumberFormat('es', { maximumFractionDigits: 1 }).format(doc.sizeBytes / 1024) + ' kB' : '';
   copy.append(element('p', 'title', doc.title || doc.originalName || 'Documento'), element('p', 'meta', [format, date, size].filter(Boolean).join(' · ')));
   const actions = element('div', 'actions', '');
+  if (doc.summary) copy.append(element('p', 'summary', doc.summary));
+  if (kind !== 'documents') {
+    const detail = element('details', 'record-details', '');
+    detail.append(element('summary', 'action', 'Ver detalle'));
+    const content = element('div', 'record-preview', '');
+    detail.append(content);
+    let loaded = false;
+    detail.addEventListener('toggle', async () => {
+      if (!detail.open || loaded) return;
+      loaded = true;
+      const current = selection;
+      content.textContent = 'Cargando detalle…';
+      try {
+        const data = await request('history-detail', { vehicle, document: doc.id });
+        content.replaceChildren(element('pre', '', data.preview || 'Sin vista previa de texto. Puedes descargar el archivo.'));
+        if (data.truncated) content.append(element('p', 'meta', 'Vista previa parcial. Descarga el archivo para consultar el resto.'));
+      } catch (error) {
+        if (current !== selection) return;
+        if (error.status === 401) return signedOut('La sesión ha caducado. Vuelve a acceder.');
+        if (error.status === 403) return garageUnavailable('Tu cuenta ya no tiene acceso a este registro.');
+        loaded = false;
+        content.textContent = 'No se pudo cargar el detalle. Cierra y abre el detalle para reintentar.';
+      }
+    });
+    copy.append(detail);
+  }
   for (const [disposition, label] of [['inline', 'Abrir'], ['attachment', 'Descargar']]) {
+    if (disposition === 'inline' && (!previewable || kind !== 'documents')) continue;
     const link = element('a', 'action', label);
-    link.href = endpoint('content', { vehicle, document: doc.id, disposition });
+    link.href = endpoint(kind === 'documents' ? 'content' : 'history-content', { vehicle, document: doc.id, disposition });
     link.target = '_blank';
     link.rel = 'noopener noreferrer';
     link.setAttribute('aria-label', label + ' ' + (doc.title || doc.originalName || 'documento'));
@@ -64,24 +97,45 @@ function docRow(vehicle, doc) {
   return row;
 }
 
-async function choose(vehicle, button) {
-  const current = ++selection;
+function choose(vehicle, button) {
+  selectedVehicle = vehicle;
+  selectedKind = 'documents';
   for (const item of el('vehicles').children) item.setAttribute('aria-pressed', String(item === button));
   el('files').hidden = false;
-  el('files-title').textContent = 'Documentación de ' + vehicle.name;
-  el('documents').replaceChildren();
+  el('files-title').textContent = vehicle.name;
+  return loadSection();
+}
+
+async function loadSection(cursor = null) {
+  const current = ++selection;
+  const vehicle = selectedVehicle;
+  if (!vehicle) return;
+  const kind = selectedKind, labels = sectionLabels[kind];
+  for (const item of el('sections').children) item.setAttribute('aria-pressed', String(item.dataset.kind === kind));
+  const more = el('load-page');
+  more.hidden = true;
+  pageCursor = cursor;
+  if (!cursor) el('documents').replaceChildren();
   const message = el('file-status');
-  message.textContent = 'Cargando documentos…';
+  message.textContent = 'Cargando ' + labels + '…';
   try {
-    const { documents } = await request('documents', { vehicle: vehicle.id });
+    const data = kind === 'documents' ? await request('documents', { vehicle: vehicle.id }) :
+      await request('history', { vehicle: vehicle.id, kind, ...(cursor ? { cursor } : {}) });
     if (current !== selection) return;
-    el('documents').replaceChildren(...documents.map(doc => docRow(vehicle.id, doc)));
-    message.textContent = documents.length ? '' : 'Todavía no hay documentos para este vehículo.';
+    const items = kind === 'documents' ? data.documents : data.items;
+    el('documents').append(...items.map(doc => docRow(vehicle.id, doc, kind)));
+    pageCursor = data.nextCursor || null;
+    more.hidden = !pageCursor;
+    more.textContent = 'Cargar más';
+    const hasItems = el('documents').childElementCount > 0;
+    message.textContent = hasItems ? '' : pageCursor ? 'Hay más registros por consultar.' : 'No hay ' + labels + ' sincronizados para este vehículo.';
   } catch (error) {
     if (current !== selection) return;
     if (error.status === 401) return signedOut('La sesión ha caducado. Vuelve a acceder.');
     if (error.status === 403) return garageUnavailable('Tu cuenta de Google ya no tiene acceso a este vehículo. Consulta de nuevo el garaje o cierra la sesión para cambiar de cuenta.');
-    message.textContent = 'No se pudo cargar la documentación. Selecciona el vehículo para reintentar.';
+    message.textContent = 'No se han podido cargar los ' + labels + '.';
+    more.textContent = 'Volver a intentar';
+    more.hidden = false;
   }
 }
 
@@ -122,6 +176,13 @@ async function start() {
 }
 
 el('retry').addEventListener('click', start);
+for (const item of el('sections').children) {
+  item.addEventListener('click', () => {
+    selectedKind = item.dataset.kind;
+    loadSection();
+  });
+}
+el('load-page').addEventListener('click', () => loadSection(pageCursor));
 el('logout').addEventListener('click', async () => {
   try {
     const response = await fetch('/auth/logout', { method: 'POST' });

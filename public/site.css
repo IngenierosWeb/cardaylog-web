@@ -1,4 +1,6 @@
 :root{font:100%/1.5 "DM Sans","Segoe UI",sans-serif;color:#202f30;background:#f7f6f1;--ink:#163a3b;--line:#d7dbd2;--gold:#e4b24d}
+#sections{display:flex;flex-wrap:wrap;gap:.45rem;margin-block:1.3rem .6rem}#load-page{margin-top:1rem}
+.record-details{margin-top:.65rem}.record-details summary{width:fit-content}.record-preview pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:24rem;overflow:auto;line-height:1.4}.summary{margin-top:.35rem}li>div:first-child{min-width:0}
 *{box-sizing:border-box}body{margin:0}[hidden]{display:none!important}
 .frame{width:min(1100px,91%);margin-inline:auto}
 header{border-bottom:1px solid var(--line)}.top{display:flex;align-items:center;justify-content:space-between;min-height:76px}
