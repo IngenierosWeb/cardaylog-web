@@ -10,7 +10,10 @@ function endpoint(action, args = {}) {
 
 async function request(action, args) {
   const response = await fetch(endpoint(action, args), { cache: 'no-store' });
-  if (!response.ok) throw Object.assign(new Error(), { status: response.status });
+  if (!response.ok) {
+    const body = await response.json().catch(() => null);
+    throw Object.assign(new Error(), { status: response.status, reason: body?.reason });
+  }
   return response.json();
 }
 
@@ -29,7 +32,16 @@ function signedOut(message) {
   el('vehicles').replaceChildren();
   el('documents').replaceChildren();
   login.hidden = false;
+  el('retry').hidden = true;
   status.textContent = message;
+}
+
+function garageUnavailable(message, retry = true) {
+  signedOut(message);
+  login.hidden = true;
+  garage.hidden = false;
+  el('logout').hidden = false;
+  el('retry').hidden = !retry;
 }
 
 function docRow(vehicle, doc) {
@@ -68,7 +80,7 @@ async function choose(vehicle, button) {
   } catch (error) {
     if (current !== selection) return;
     if (error.status === 401) return signedOut('La sesión ha caducado. Vuelve a acceder.');
-    if (error.status === 403) return signedOut('Tu cuenta ha perdido el acceso. Vuelve a identificarte.');
+    if (error.status === 403) return garageUnavailable('Tu cuenta de Google ya no tiene acceso a este vehículo. Consulta de nuevo el garaje o cierra la sesión para cambiar de cuenta.');
     message.textContent = 'No se pudo cargar la documentación. Selecciona el vehículo para reintentar.';
   }
 }
@@ -92,17 +104,24 @@ async function start() {
     status.textContent = vehicles.length ? '' : 'Tu cuenta aún no tiene vehículos asignados.';
     if (vehicles.length) await choose(vehicles[0], buttons[0]);
   } catch (error) {
-    if (error.status === 401 || error.status === 403) {
-      const denied = result === 'denied' || error.status === 403;
-      return signedOut(denied ? 'Esta cuenta no tiene acceso al garaje.' : result === 'retry' ? 'No se pudo completar el acceso. Inténtalo de nuevo.' : '');
+    if (error.status === 401) {
+      const messages = {
+        cancelled: 'Has cancelado el acceso con Google. Puedes volver a intentarlo.',
+        expired: 'La solicitud de acceso ha caducado o se ha abierto en otro navegador. Inicia el acceso de nuevo desde esta pestaña.',
+        retry: 'No se pudo verificar el acceso con Google. Vuelve a intentarlo.',
+        connected: 'Google ha confirmado tu identidad, pero el navegador no ha conservado la sesión. Permite las cookies de este sitio y vuelve a acceder.'
+      };
+      return signedOut(messages[result] || '');
     }
-    signedOut(error.status === 503 ? 'El acceso está pendiente de configuración.' : 'El servicio no está disponible en este momento.');
-    login.querySelector('.primary').hidden = true;
+    if (error.reason === 'access_denied') return garageUnavailable('Tu cuenta de Google está identificada, pero no tiene acceso al garaje. Pide una invitación o cierra la sesión para cambiar de cuenta.');
+    if (error.reason === 'archive_unavailable') return garageUnavailable('Has iniciado sesión con Google. El archivo de vehículos no está disponible en este momento. Puedes reintentar sin volver a identificarte.');
+    signedOut(error.status === 503 ? 'El acceso está pendiente de configuración.' : 'No se pudo contactar con CarDayLog. Comprueba tu conexión y vuelve a intentarlo.');
+    login.hidden = true;
     el('retry').hidden = false;
   }
 }
 
-el('retry').addEventListener('click', () => { login.querySelector('.primary').hidden = false; start(); });
+el('retry').addEventListener('click', start);
 el('logout').addEventListener('click', async () => {
   try {
     const response = await fetch('/auth/logout', { method: 'POST' });
