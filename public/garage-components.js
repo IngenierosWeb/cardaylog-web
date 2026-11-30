@@ -64,6 +64,12 @@ export function showOriginal(vehicle, doc) {
 export function documentRecord(vehicle, doc) {
   const {row,body} = record(doc.date,documentCategory(doc),doc.title || doc.originalName || 'Documento',
     [documentFormat(doc), metric(Number.isFinite(doc.sizeBytes) ? doc.sizeBytes / 1024 : null,'kB')].filter(Boolean).join(' · '));
+  for (const event of doc.relatedEvents || []) {
+    const type = eventNames[event.type];
+    const label = event.title !== doc.title ? event.title : null;
+    const context = [...new Set([type,label,event.date ? readingDate(event.date) : null].filter(Boolean))].join(' · ');
+    if (context) body.append(element('p','record-meta',context));
+  }
   const actions = element('div','record-actions');
   actions.append(button('Ver documento', () => showOriginal(vehicle,doc)),
     link('Descargar',endpoint('content',{vehicle, document:doc.id, disposition:'attachment'})));
