@@ -1,0 +1,100 @@
+import { randomBytes } from 'node:crypto';
+import { OAuth2Client, CodeChallengeMethod } from 'google-auth-library';
+import { allowedDownload, cookie, flowCookie, now, readCookie, seal, sessionCookie, settings, unseal, validId } from '../lib/security.js';
+
+function redirect(res, destination) {
+  res.setHeader('Location', destination);
+  res.status(303).end();
+}
+
+function error(res, status) {
+  return res.status(status).json({ error: status });
+}
+
+async function backend(config, token, path) {
+  return fetch(new URL(path, config.api), {
+    headers: { Authorization: 'Bearer ' + token, Accept: 'application/json' },
+    redirect: 'error', signal: AbortSignal.timeout(10000)
+  });
+}
+
+async function login(req, res, config, action) {
+  const client = new OAuth2Client(config.clientId, config.secret, config.origin + '/auth/callback');
+  if (action === 'google') {
+    const { codeVerifier, codeChallenge } = await client.generateCodeVerifierAsync();
+    const state = randomBytes(32).toString('base64url');
+    const nonce = randomBytes(32).toString('base64url');
+    const flow = seal({ state, nonce, codeVerifier, exp: now() + 600 }, config.key, flowCookie);
+    res.setHeader('Set-Cookie', cookie(flowCookie, flow, 600));
+    return redirect(res, client.generateAuthUrl({
+      scope: ['openid', 'email'], state, nonce, code_challenge: codeChallenge,
+      code_challenge_method: CodeChallengeMethod.S256, prompt: 'select_account'
+    }));
+  }
+  const flow = unseal(readCookie(req, flowCookie), config.key, flowCookie);
+  res.setHeader('Set-Cookie', [cookie(flowCookie), cookie(sessionCookie)]);
+  if (!flow || flow.state !== req.query.state || typeof req.query.code !== 'string') {
+    return redirect(res, '/?access=retry');
+  }
+  const { tokens } = await client.getToken({ code: req.query.code, codeVerifier: flow.codeVerifier });
+  const ticket = await client.verifyIdToken({ idToken: tokens.id_token, audience: config.clientId });
+  const claims = ticket.getPayload();
+  if (!claims?.sub || claims.nonce !== flow.nonce || claims.exp <= now()) return redirect(res, '/?access=retry');
+  const access = await backend(config, tokens.id_token, 'v1/web/vehicles');
+  if (!access.ok) {
+    return redirect(res, access.status === 403 ? '/?access=denied' : '/?access=retry');
+  }
+  const exp = Math.min(claims.exp, now() + 3600);
+  const value = seal({ token: tokens.id_token, exp }, config.key, sessionCookie);
+  const session = cookie(sessionCookie, value, exp - now());
+  if (Buffer.byteLength(session) > 4096) throw new Error('Session too large');
+  res.setHeader('Set-Cookie', [cookie(flowCookie), session]);
+  return redirect(res, '/');
+}
+
+export default async function handler(req, res) {
+  res.setHeader('Cache-Control', 'private, no-store');
+  res.setHeader('Referrer-Policy', 'no-referrer');
+  let config;
+  try { config = settings(); } catch { return error(res, 503); }
+  if (req.headers.host !== new URL(config.origin).host) return error(res, 403);
+  const { action, vehicle, document, disposition } = req.query;
+  if (action === 'logout') {
+    if (req.method !== 'POST' || req.headers.origin !== config.origin) return error(res, 403);
+    res.setHeader('Set-Cookie', [cookie(sessionCookie), cookie(flowCookie)]);
+    return res.status(204).end();
+  }
+  if (req.method !== 'GET') return error(res, 405);
+  try {
+    if (action === 'google' || action === 'callback') return await login(req, res, config, action);
+    const session = unseal(readCookie(req, sessionCookie), config.key, sessionCookie);
+    if (!session) return error(res, 401);
+    let path = 'v1/web/vehicles';
+    if (action === 'documents' || action === 'content') {
+      if (!validId(vehicle)) return error(res, 400);
+      path += '/' + vehicle + '/documents';
+      if (action === 'content') {
+        if (!validId(document) || !['inline', 'attachment'].includes(disposition)) return error(res, 400);
+        path += '/' + document + '/link?disposition=' + disposition;
+      }
+    } else if (action !== 'vehicles') return error(res, 404);
+    const upstream = await backend(config, session.token, path);
+    if (!upstream.ok) {
+      if ([401, 403].includes(upstream.status)) res.setHeader('Set-Cookie', cookie(sessionCookie));
+      return error(res, [400, 401, 403, 404, 429].includes(upstream.status) ? upstream.status : 502);
+    }
+    const data = await upstream.json();
+    if (action === 'content') return redirect(res, allowedDownload(data.url, config.api));
+    if (action === 'vehicles' && Array.isArray(data.vehicles)) {
+      return res.json({ vehicles: data.vehicles.map(({ id, name }) => ({ id, name })) });
+    }
+    if (action === 'documents' && Array.isArray(data.documents)) {
+      return res.json({ documents: data.documents.map(({ id, title, category, date, originalName, mimeType, sizeBytes }) =>
+        ({ id, title, category, date, originalName, mimeType, sizeBytes })) });
+    }
+    return error(res, 502);
+  } catch {
+    if (action === 'callback') return redirect(res, '/?access=retry');
+    return error(res, 502);
+  }
+}
