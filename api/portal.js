@@ -81,12 +81,23 @@ export default async function handler(req, res) {
   if (req.method !== 'GET') return error(res, 405);
   try {
     if (action === 'google' || action === 'callback') return await login(req, res, config, action);
-    const download = action === 'content' || action === 'history-content';
+    const download = ['content','history-content','archive-content'].includes(action);
     const fail = (status, reason) => download ? contentError(res, status) : error(res, status, reason);
     const session = unseal(readCookie(req, sessionCookie), config.key, sessionCookie);
     if (!session) return fail(401);
     let path = 'v1/web/vehicles';
-    if (action === 'documents' || action === 'content') {
+    if (action === 'archive') {
+      if (!['all','unassigned'].includes(req.query.scope)) return fail(400);
+      const params = new URLSearchParams({scope:req.query.scope});
+      if (req.query.cursor !== undefined) {
+        if (typeof req.query.cursor !== 'string' || !/^\d{1,20}$/.test(req.query.cursor)) return fail(400);
+        params.set('cursor',req.query.cursor);
+      }
+      path = 'v1/web/archive?' + params;
+    } else if (action === 'archive-content') {
+      if (!validId(document)) return fail(400);
+      path = 'v1/web/archive/' + document + '/link';
+    } else if (action === 'documents' || action === 'content') {
       if (!validId(vehicle)) return error(res, 400);
       path += '/' + vehicle + '/documents';
       if (action === 'content') {
@@ -163,8 +174,17 @@ export default async function handler(req, res) {
     if (action === 'history-detail' && data.item) {
       return res.json({ item: historyFields(data.item), preview: typeof data.preview === 'string' ? data.preview : null, truncated: data.truncated === true });
     }
+    if (action === 'archive' && Array.isArray(data.items)) {
+      return res.json({items:data.items.map(({id,name,category,vehicleId,updatedAt,sizeBytes,status,canDownload}) =>
+        ({id,name,category,vehicleId,updatedAt,sizeBytes,status,canDownload:canDownload === true})),nextCursor:data.nextCursor});
+    }
     if (action === 'vehicles' && Array.isArray(data.vehicles)) {
-      return res.json({ vehicles: data.vehicles.map(({ id, name, hasEnergy }) => ({ id, name, ...(hasEnergy === true ? {hasEnergy:true} : {}) })) });
+      const vehicles = data.vehicles.map(({ id, name, hasEnergy }) => ({ id, name, ...(hasEnergy === true ? {hasEnergy:true} : {}) }));
+      const archive = data.archive;
+      if (Number.isSafeInteger(archive?.totalSources) && Number.isSafeInteger(archive?.unassignedCount)) {
+        return res.json({vehicles,archive:{totalSources:archive.totalSources,unassignedCount:archive.unassignedCount}});
+      }
+      return res.json({vehicles});
     }
     if (action === 'energy' && Array.isArray(data.devices)) return res.json({devices:data.devices.map(energyDevice)});
     if (action === 'documents' && Array.isArray(data.documents)) {
@@ -175,7 +195,7 @@ export default async function handler(req, res) {
     return error(res, 502);
   } catch {
     if (action === 'callback') return redirect(res, '/?access=retry');
-    if (action === 'content' || action === 'history-content') return contentError(res, 502);
+    if (['content','history-content','archive-content'].includes(action)) return contentError(res, 502);
     return error(res, 502);
   }
 }
