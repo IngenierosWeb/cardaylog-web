@@ -305,3 +305,9 @@ details[open] > summary { margin-bottom: .8rem; }
   }
   #sections button { padding: .4rem .1rem; font-size: .865rem; }
 }
+.energy-series svg { display: block; width: min(100%,36rem); margin-block: 1rem .5rem; color: var(--brand); background: var(--surface); }
+.energy-readings { border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.energy-readings th, .energy-readings td { padding: .35rem .75rem; border-bottom: 1px solid var(--line); text-align: left; }
+@media (max-width: 30rem) {
+  #sections:has(#energy-tab:not([hidden])) { display: flex; flex-wrap: wrap; }
+}

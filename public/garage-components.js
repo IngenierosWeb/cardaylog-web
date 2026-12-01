@@ -166,3 +166,50 @@ export function technicalRecord(vehicle, file) {
   body.append(link('Descargar archivo',endpoint('history-content',{vehicle, document:file.id, disposition:'attachment'})));
   return row;
 }
+
+const localTimestamp = new Intl.DateTimeFormat('es-ES', {dateStyle:'short',timeStyle:'medium'});
+function energySeries({label,unit,points}) {
+  const disclosure = element('details','record-detail energy-series');
+  disclosure.append(element('summary','action',label + ' · ' + points.length + (points.length === 1 ? ' muestra' : ' muestras')));
+  const samples = [...points].sort((a,b) => Date.parse(a.at)-Date.parse(b.at));
+  const first = Date.parse(samples[0].at), last = Date.parse(samples.at(-1).at);
+  const values = samples.map(p => p.value);
+  const low = Math.min(...values), high = Math.max(...values);
+  const chart = document.createElementNS('http://www.w3.org/2000/svg','svg');
+  chart.setAttribute('viewBox','0 0 360 96');
+  chart.setAttribute('aria-hidden','true');
+  const position = (v, min, max, length) => max === min ? length / 2 : (v-min)/(max-min)*length;
+  for (const point of samples) {
+    const dot = document.createElementNS(chart.namespaceURI,'circle');
+    dot.setAttribute('cx',String(4+position(Date.parse(point.at),first,last,352)));
+    dot.setAttribute('cy',String(92-position(point.value,low,high,88)));
+    dot.setAttribute('r','2.3'); dot.setAttribute('fill','currentColor');
+    chart.append(dot);
+  }
+  disclosure.append(chart,element('p','record-meta','Rango registrado: '+metric(low,unit)+' – '+metric(high,unit)));
+  const readings = element('table','energy-readings');
+  const head = readings.createTHead().insertRow();
+  for (const title of ['Fecha y hora',label]) head.append(element('th','',title));
+  const body = readings.createTBody();
+  for (const point of samples) {
+    const tr = body.insertRow();
+    tr.insertCell().textContent = localTimestamp.format(new Date(point.at));
+    tr.insertCell().textContent = metric(point.value,unit);
+  }
+  disclosure.append(readings);
+  return disclosure;
+}
+
+export function energyRecord(device) {
+  const {row,body} = record(device.latestAt,'Victron',device.name,
+    device.type === 'smartshunt' ? 'Monitor de batería' : device.type === 'smartsolar' ? 'Regulador solar' : '');
+  const newest = Date.parse(device.latestAt);
+  if (Number.isFinite(newest)) body.append(element('p','record-meta','Última lectura archivada: '+localTimestamp.format(new Date(newest))));
+  const fields = device.metrics.map(({label,value,unit}) => ({label,value:metric(value,unit)}));
+  body.append(metricList(fields));
+  if (device.history.coverage) body.append(element('p','record-meta',device.history.coverage));
+  for (const sample of device.series) {
+    if (sample.points.length) body.append(energySeries(sample));
+  }
+  return row;
+}

@@ -1,4 +1,4 @@
-import { element, eventRecord, tripRecord, documentRecord, technicalRecord } from './garage-components.js';
+import { element, eventRecord, tripRecord, documentRecord, technicalRecord, energyRecord } from './garage-components.js';
 import { sections, request, vehiclePage } from './garage-api.js';
 import { physicalDocument, documentCategory } from './vehicle-history.js';
 
@@ -33,6 +33,7 @@ function garageUnavailable(message, retry = true) {
 function choose(vehicle, button) {
   selectedVehicle = vehicle;
   selectedKind = 'timeline';
+  el('energy-tab').hidden = vehicle.hasEnergy !== true;
   documents = [];
   documentsById = new Map();
   for (const other of el('vehicles').children) other.setAttribute('aria-pressed',String(other === button));
@@ -91,7 +92,8 @@ async function loadSection(cursor = null) {
       catch (error) { if (selectedVehicle?.id === vehicle.id) onAccessError(error); throw error; }
     };
     const render = kind === 'timeline' ? row => eventRecord(vehicle.id,row,loadTrip,documentsById) :
-      kind === 'trips' ? row => tripRecord(row,loadTrip) : row => technicalRecord(vehicle.id,row);
+      kind === 'trips' ? row => tripRecord(row,loadTrip) :
+      kind === 'energy' ? energyRecord : row => technicalRecord(vehicle.id,row);
     el('documents').append(...rows.map(render));
     pageCursor = nextCursor;
     more.hidden = !pageCursor;

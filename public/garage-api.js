@@ -11,6 +11,7 @@ export async function request(action, args) {
 }
 
 export const sections = {
+  energy: {title:'Energía Victron', empty:'Aún no hay lecturas Victron archivadas para este vehículo.', key:'devices'},
   timeline: { title: 'Historial', empty: 'Aún no hay eventos registrados.', key: 'events' },
   trips: { title: 'Trayectos', empty: 'Aún no hay trayectos sincronizados.', key: 'trips' },
   documents: { title: 'Documentos', empty: 'Aún no hay documentos físicos en esta categoría.', key: 'documents' },
