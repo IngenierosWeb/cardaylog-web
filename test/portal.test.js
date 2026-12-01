@@ -87,6 +87,27 @@ test('energía solo del vehículo autorizado y valores archivados con unidades',
   assert.equal('mac' in device,false);
 });
 
+test('solo el servidor concede inventario de cuenta y permite descargas aprobadas', async t => {
+  const apiCalls = [];
+  t.mock.method(globalThis,'fetch',async (url,options) => {
+    assert.equal(options.headers.Authorization,'Bearer synthetic-id-token');
+    apiCalls.push(url.pathname + url.search);
+    if (url.pathname.endsWith('/vehicles')) return Response.json({vehicles:[],archive:{totalSources:3,unassignedCount:2}});
+    if (url.pathname.endsWith('/link')) return Response.json({}, {status:403});
+    return Response.json({items:[{id:'one',name:'Registro',vehicleId:null,canDownload:false,raw:'sensitive'}],nextCursor:'34'});
+  });
+  assert.equal((await invoke({action:'archive',scope:'unassigned'},{signedIn:false})).code,401);
+  assert.equal((await invoke({action:'archive',scope:'owners'})).code,400);
+  assert.equal((await invoke({action:'archive',scope:'all',cursor:'bad'})).code,400);
+  assert.deepEqual((await invoke({action:'vehicles'})).body.archive,{totalSources:3,unassignedCount:2});
+  const data = (await invoke({action:'archive',scope:'unassigned',cursor:'27'})).body;
+  assert.equal(data.nextCursor,'34');
+  assert.equal(data.items[0].canDownload,false);
+  assert.equal('raw' in data.items[0],false);
+  assert.equal((await invoke({action:'archive-content',document:'one'})).code,403);
+  assert.deepEqual(apiCalls,['/jumper-api/v1/web/vehicles','/jumper-api/v1/web/archive?scope=unassigned&cursor=27','/jumper-api/v1/web/archive/one/link']);
+});
+
 test('el retorno crea sesión y permite reintentar el archivo sin repetir Google', async t => {
   const start = await invoke({ action: 'google' }, { signedIn: false });
   const auth = new URL(start.headers.Location).searchParams;
