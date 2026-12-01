@@ -19,6 +19,14 @@
     </section>
     <section id="garage" hidden>
       <div id="vehicles" role="group" aria-label="Seleccionar vehículo"></div>
+      <button id="open-archive" class="quiet" type="button" hidden>Archivo de mi cuenta</button>
+      <section id="account-archive" hidden aria-labelledby="archive-title">
+        <h1 id="archive-title" class="vehicle-heading">Archivo de mi cuenta</h1>
+        <label>Mostrar <select id="archive-scope"><option value="all">Todos los registros</option><option value="unassigned">Sin vehículo identificado</option></select></label>
+        <p id="archive-status" role="status"></p>
+        <ul id="archive-rows" class="record-list"></ul>
+        <button id="archive-more" class="quiet" type="button" hidden>Cargar más</button>
+      </section>
       <section id="files" aria-labelledby="files-title" hidden>
         <h1 id="files-title" class="vehicle-heading">Mi vehículo</h1>
         <div id="sections" class="section-nav" role="group" aria-label="Tipo de información">

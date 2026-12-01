@@ -1,4 +1,4 @@
-import { element, eventRecord, tripRecord, documentRecord, technicalRecord, energyRecord } from './garage-components.js';
+import { element, eventRecord, tripRecord, documentRecord, technicalRecord, energyRecord, archiveRecord } from './garage-components.js';
 import { sections, request, vehiclePage } from './garage-api.js';
 import { physicalDocument, documentCategory } from './vehicle-history.js';
 
@@ -8,6 +8,7 @@ let selection = 0, selectedVehicle, pageCursor;
 let selectedKind = 'timeline';
 let documents = [];
 let documentsById = new Map();
+let archiveInfo, archiveCursor, vehicleNames = new Map();
 
 function signedOut(message) {
   selection++;
@@ -15,6 +16,11 @@ function signedOut(message) {
   garage.hidden = true;
   el('logout').hidden = true;
   el('files').hidden = true;
+  archiveInfo = null;
+  vehicleNames.clear();
+  el('open-archive').hidden = true;
+  el('account-archive').hidden = true;
+  el('archive-rows').replaceChildren();
   el('vehicles').replaceChildren();
   el('documents').replaceChildren();
   login.hidden = false;
@@ -33,6 +39,8 @@ function garageUnavailable(message, retry = true) {
 function choose(vehicle, button) {
   selectedVehicle = vehicle;
   selectedKind = 'timeline';
+  el('account-archive').hidden = true;
+  el('open-archive').hidden = !archiveInfo;
   el('energy-tab').hidden = vehicle.hasEnergy !== true;
   documents = [];
   documentsById = new Map();
@@ -112,13 +120,53 @@ async function loadSection(cursor = null) {
 el('category').addEventListener('change',displayDocuments);
 el('viewer').addEventListener('close',() => el('original').replaceChildren());
 
+async function showArchive(cursor = null) {
+  if (!archiveInfo) return;
+  const current = ++selection, scope = el('archive-scope').value;
+  const rows = el('archive-rows'), message = el('archive-status'), more = el('archive-more');
+  selectedVehicle = null;
+  for (const other of el('vehicles').children) other.setAttribute('aria-pressed','false');
+  el('files').hidden = true;
+  el('open-archive').hidden = true;
+  el('account-archive').hidden = false;
+  if (!cursor) rows.replaceChildren();
+  more.hidden = true;
+  archiveCursor = cursor;
+  message.textContent = 'Cargando registros.';
+  try {
+    const data = await request('archive',{scope,...(cursor ? {cursor} : {})});
+    if (selection !== current) return;
+    rows.append(...data.items.map(item => archiveRecord(item,vehicleNames)));
+    message.textContent = rows.childElementCount ? '' :
+      scope === 'unassigned' ? 'Todos los registros tienen un vehículo identificado.' : 'Todavía no hay registros archivados.';
+    archiveCursor = data.nextCursor;
+    more.hidden = !archiveCursor;
+    more.textContent = 'Cargar más';
+  } catch (error) {
+    if (selection !== current || onAccessError(error)) return;
+    message.textContent = 'No se pudo consultar el archivo de la cuenta.';
+    more.textContent = 'Volver a intentar';
+    more.hidden = false;
+  }
+}
+el('open-archive').addEventListener('click',() => showArchive());
+el('archive-scope').addEventListener('change',() => showArchive());
+el('archive-more').addEventListener('click',() => showArchive(archiveCursor));
+
 async function start() {
   el('retry').hidden = true;
   status.textContent = 'Cargando el garaje…';
   const result = new URLSearchParams(location.search).get('access');
   if (result) history.replaceState(null, '', '/');
   try {
-    const { vehicles } = await request('vehicles');
+    const { vehicles,archive } = await request('vehicles');
+    archiveInfo = archive;
+    vehicleNames = new Map(vehicles.map(vehicle => [vehicle.id,vehicle.name]));
+    el('open-archive').hidden = !archive;
+    if (archive) {
+      el('archive-scope').options[0].textContent = 'Todos los registros ('+archive.totalSources+')';
+      el('archive-scope').options[1].textContent = 'Sin vehículo identificado ('+archive.unassignedCount+')';
+    }
     garage.hidden = false;
     login.hidden = true;
     el('logout').hidden = false;
@@ -128,8 +176,9 @@ async function start() {
       return button;
     });
     el('vehicles').replaceChildren(...buttons);
-    status.textContent = vehicles.length ? '' : 'Tu cuenta aún no tiene vehículos asignados.';
+    status.textContent = vehicles.length || archive ? '' : 'Tu cuenta aún no tiene vehículos asignados.';
     if (vehicles.length) await choose(vehicles[0], buttons[0]);
+    else if (archive) await showArchive();
   } catch (error) {
     if (error.status === 401) {
       const messages = {

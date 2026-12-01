@@ -275,6 +275,9 @@ details[open] > summary { margin-bottom: .8rem; }
 
 /* A vehicle switcher is meaningful when a choice is available. */
 #vehicles:has(> :only-child) { display: none; }
+#garage:has(#account-archive:not([hidden])) #vehicles:has(> :only-child) { display: flex; }
+#open-archive { margin-block: .5rem 1rem; }
+#archive-status:not(:empty) { margin-block: .75rem; }
 #category-filter {
   display: inline-flex; align-items: center; flex-wrap: wrap;
   gap: .55rem; margin-block: .85rem .3rem; font-size: var(--small); color: var(--muted);

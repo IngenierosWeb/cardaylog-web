@@ -168,7 +168,7 @@ export function technicalRecord(vehicle, file) {
 }
 
 const localTimestamp = new Intl.DateTimeFormat('es-ES', {dateStyle:'short',timeStyle:'medium'});
-function energySeries({label,unit,points}) {
+function energySeries({label,unit,points,estimatedTime,truncated}) {
   const disclosure = element('details','record-detail energy-series');
   disclosure.append(element('summary','action',label + ' · ' + points.length + (points.length === 1 ? ' muestra' : ' muestras')));
   const samples = [...points].sort((a,b) => Date.parse(a.at)-Date.parse(b.at));
@@ -187,6 +187,8 @@ function energySeries({label,unit,points}) {
     chart.append(dot);
   }
   disclosure.append(chart,element('p','record-meta','Rango registrado: '+metric(low,unit)+' – '+metric(high,unit)));
+  if (estimatedTime) disclosure.append(element('p','record-meta','Las horas de estas muestras son aproximadas.'));
+  if (truncated) disclosure.append(element('p','record-meta','Se muestra una selección de las muestras archivadas.'));
   const readings = element('table','energy-readings');
   const head = readings.createTHead().insertRow();
   for (const title of ['Fecha y hora',label]) head.append(element('th','',title));
@@ -206,10 +208,20 @@ export function energyRecord(device) {
   const newest = Date.parse(device.latestAt);
   if (Number.isFinite(newest)) body.append(element('p','record-meta','Última lectura archivada: '+localTimestamp.format(new Date(newest))));
   const fields = device.metrics.map(({label,value,unit}) => ({label,value:metric(value,unit)}));
+  if (Number.isSafeInteger(device.history.blocks)) fields.push({label:'Bloques archivados',value:device.history.blocks});
+  if (Number.isSafeInteger(device.history.readings)) fields.push({label:'Muestras archivadas',value:device.history.readings});
   body.append(metricList(fields));
   if (device.history.coverage) body.append(element('p','record-meta',device.history.coverage));
   for (const sample of device.series) {
     if (sample.points.length) body.append(energySeries(sample));
   }
+  return row;
+}
+
+export function archiveRecord(item, vehicleNames) {
+  const {row,body} = record(item.updatedAt,item.category,item.name,
+    item.vehicleId ? vehicleNames.get(item.vehicleId) || 'Vehículo asignado' : 'Pendiente de identificar el vehículo');
+  body.append(metricList([{label:'Estado',value:item.status},{label:'Tamaño',value:metric(Number.isFinite(item.sizeBytes) ? item.sizeBytes / 1024 : null,'kB')}]));
+  if (item.canDownload) body.append(link('Descargar original',endpoint('archive-content',{document:item.id})));
   return row;
 }
