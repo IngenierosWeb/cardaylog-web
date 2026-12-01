@@ -221,6 +221,30 @@ test('el índice antiguo truncado se obtiene por ticket acotado y sin reenviar l
   assert.equal(JSON.stringify(response.body).includes('privateField'),false);
 });
 
+test('el repostaje histórico conserva el importe y su prueba física sin inventar fecha ni duplicar el hecho',async t=>{
+  const fuel=JSON.stringify({type:'refuel',id:'fuel',recorded_at_utc:'2024-06-11',amount_cents:2537,
+    full_tank:false,evidence:{photo:'station.jpg'},vehicle:{vin:'hidden'}});
+  const docs=['a','b'].map(id=>({id,originalName:'02-repostaje.json',sizeBytes:Buffer.byteLength(fuel)}));
+  docs.push({id:'photo',mimeType:'image/jpeg',originalName:'station.jpg',title:'Ticket'});
+  const prefix=api.href+'v1/web/vehicles/car',ticket=api.href+'v1/web/download/authorized';
+  t.mock.method(globalThis,'fetch',async(url,options)=>{
+    if(url===ticket){assert.equal(options.headers,undefined);return new Response(fuel,{headers:{'content-length':String(Buffer.byteLength(fuel))}});}
+    const path=url.href.slice(prefix.length);
+    if(path==='/timeline')return Response.json({},{status:404});
+    if(path==='/history?kind=results')return Response.json({items:[]});
+    if(path==='/documents')return Response.json({documents:docs});
+    assert.match(path,/^\/documents\/[ab]\/link\?disposition=attachment$/);
+    return Response.json({url:ticket});
+  });
+  const response=await invoke({action:'timeline',vehicle:'car'});
+  assert.equal(response.body.events.length,1);
+  const event=response.body.events[0];
+  assert.equal(event.date,null);
+  assert.equal(event.amountEur,25.37);
+  assert.equal(event.attachments[0].id,'photo');
+  assert.equal(event.type,'refuel');
+});
+
 test('el detalle y la descarga de un resultado siguen ligados al vehículo y su sesión', async t => {
   const path = api.href + 'v1/web/vehicles/car/history/result1';
   const ticket = api.href + 'v1/web/download/short-lived';
