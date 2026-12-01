@@ -211,7 +211,8 @@ export function energyRecord(device) {
   if (Number.isSafeInteger(device.history.blocks)) fields.push({label:'Bloques archivados',value:device.history.blocks});
   if (Number.isSafeInteger(device.history.readings)) fields.push({label:'Muestras archivadas',value:device.history.readings});
   body.append(metricList(fields));
-  if (device.history.coverage) body.append(element('p','record-meta',device.history.coverage));
+  const coverage = {partial:'Historial parcial del dispositivo.',available_device_history:'Historial disponible en el dispositivo.'};
+  if (coverage[device.history.coverage]) body.append(element('p','record-meta',coverage[device.history.coverage]));
   for (const sample of device.series) {
     if (sample.points.length) body.append(energySeries(sample));
   }
