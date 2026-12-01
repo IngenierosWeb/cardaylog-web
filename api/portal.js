@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { OAuth2Client, CodeChallengeMethod } from 'google-auth-library';
-import { timelineEvent, tripView } from '../lib/read-model.js';
+import { energyDevice, timelineEvent, tripView } from '../lib/read-model.js';
 import { legacyView } from '../lib/legacy-journal.js';
 import { allowedDownload, cookie, flowCookie, now, readCookie, seal, sessionCookie, settings, unseal, validId } from '../lib/security.js';
 
@@ -93,6 +93,9 @@ export default async function handler(req, res) {
         if (!validId(document) || !['inline', 'attachment'].includes(disposition)) return error(res, 400);
         path += '/' + document + '/link?disposition=' + disposition;
       }
+    } else if (action === 'energy') {
+      if (!validId(vehicle)) return error(res,400);
+      path += '/' + vehicle + '/energy';
     } else if (['timeline','trips','trip'].includes(action)) {
       if (!validId(vehicle)) return error(res,400);
       path += '/' + vehicle + '/' + (action === 'timeline' ? 'timeline' : 'trips');
@@ -161,8 +164,9 @@ export default async function handler(req, res) {
       return res.json({ item: historyFields(data.item), preview: typeof data.preview === 'string' ? data.preview : null, truncated: data.truncated === true });
     }
     if (action === 'vehicles' && Array.isArray(data.vehicles)) {
-      return res.json({ vehicles: data.vehicles.map(({ id, name }) => ({ id, name })) });
+      return res.json({ vehicles: data.vehicles.map(({ id, name, hasEnergy }) => ({ id, name, ...(hasEnergy === true ? {hasEnergy:true} : {}) })) });
     }
+    if (action === 'energy' && Array.isArray(data.devices)) return res.json({devices:data.devices.map(energyDevice)});
     if (action === 'documents' && Array.isArray(data.documents)) {
       return res.json({ documents: data.documents.map(({ id, title, category, date, originalName, mimeType, sizeBytes, relatedEvents }) =>
         ({ id, title, category, date, originalName, mimeType, sizeBytes, relatedEvents:
