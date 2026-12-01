@@ -103,11 +103,15 @@ function routeDiagram(trip) {
 
 export function tripDetail(trip) {
   const block = element('div','record-detail');
-  block.append(metricList([
+  const metrics = [
     {label:'Distancia',value:metric(trip.distanceKm,'km')}, {label:'Duración',value:duration(trip.durationSeconds)},
     {label:'Combustible estimado',value:metric(trip.estimatedLiters,'l')}, {label:'Cobertura de combustible',value:duration(trip.fuelCoveredSeconds)},
-    {label:'Muestras',value:Number.isFinite(trip.samples) ? trip.samples : null}, ...(trip.details || [])
-  ]),routeDiagram(trip));
+    {label:'Muestras',value:Number.isFinite(trip.samples) ? trip.samples : null}
+  ];
+  const shown = new Set(metrics.filter(item => item.value != null).map(item => item.label));
+  if (shown.has('Distancia')) shown.add('Distancia registrada');
+  const additional = (trip.details || []).filter(item => !shown.has(item.label));
+  block.append(metricList([...metrics, ...additional]),routeDiagram(trip));
   return block;
 }
 
