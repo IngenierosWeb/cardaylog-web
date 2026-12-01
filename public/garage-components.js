@@ -1,4 +1,4 @@
-import { amount, documentCategory, documentFormat, duration, eventNames, metric, projectRoute, readingDate } from './vehicle-history.js';
+import { amount, documentCategory, documentFormat, duration, eventNames, metric, projectRoute, readingDate, tripField } from './vehicle-history.js';
 import { endpoint } from './garage-api.js';
 
 export function element(tag, className = '', text = '') {
@@ -35,7 +35,8 @@ function metricList(pairs) {
 function record(date, type, title, summary) {
   const row = element('li', 'record-row');
   const body = element('div','record-body');
-  body.append(element('span','event-type',type), element('h3','record-title',title));
+  if (type !== title) body.append(element('span','event-type',type));
+  body.append(element('h3','record-title',title));
   if (summary && summary !== title) body.append(element('p','record-meta',summary));
   row.append(element('span','record-date',readingDate(date)), body);
   return {row,body};
@@ -110,7 +111,7 @@ export function tripDetail(trip) {
   ];
   const shown = new Set(metrics.filter(item => item.value != null).map(item => item.label));
   if (shown.has('Distancia')) shown.add('Distancia registrada');
-  const additional = (trip.details || []).filter(item => !shown.has(item.label));
+  const additional = (trip.details || []).filter(item => !shown.has(item.label)).map(tripField);
   block.append(metricList([...metrics, ...additional]),routeDiagram(trip));
   return block;
 }
@@ -141,14 +142,25 @@ export function tripRecord(trip, loadTrip) {
   const instant = typeof trip.date === 'string' && /T\d{2}:\d{2}/.test(trip.date) ? new Date(trip.date) : null;
   const time = instant && !Number.isNaN(instant.getTime()) ? instant.toLocaleTimeString('es-ES',{hour:'2-digit',minute:'2-digit'}) : null;
   const {row,body} = record(trip.date,'Trayecto',time ? 'Salida a las ' + time : 'Trayecto registrado',trip.summary);
-  body.append(tripDisclosure(trip.id,loadTrip));
+  body.append(metricList([{label:'Distancia',value:metric(trip.distanceKm,'km')}, {label:'Duración',value:duration(trip.durationSeconds)}]), tripDisclosure(trip.id,loadTrip));
   return row;
 }
 
 export function eventRecord(vehicle, event, loadTrip, documentsById) {
   const {row,body} = record(event.date,eventNames[event.type] || 'Evento',event.title,event.summary);
+  const details = event.details || [];
+  const fields = event.type === 'trip' ? details.map(tripField) : details;
+  const summaryFields = event.type === 'trip' ? fields.filter(field => ['Distancia','Duración'].includes(field.label)) : fields;
   body.append(metricList([{label:'Kilometraje',value:metric(event.odometerKm,'km')},
-    {label:'Importe',value:amount(event.amountEur)}, ...(event.details || [])]));
+    {label:'Importe',value:amount(event.amountEur)}, ...summaryFields]));
+  if (event.type === 'trip') {
+    const other = fields.filter(field => !summaryFields.includes(field));
+    if (other.length) {
+      const measurements = element('details','record-detail');
+      measurements.append(element('summary','','Datos de medición'),metricList(other));
+      body.append(measurements);
+    }
+  }
   if (event.tripId) body.append(tripDisclosure(event.tripId,loadTrip));
   if (event.sourceId) body.append(link('Descargar registro original',
     endpoint('history-content',{vehicle,document:event.sourceId,disposition:'attachment'})));

@@ -6,6 +6,7 @@ const el = id => document.getElementById(id);
 const status = el('status'), garage = el('garage'), login = el('login');
 let selection = 0, selectedVehicle, pageCursor;
 let selectedKind = 'timeline';
+let vehicleOptions = [];
 let documents = [];
 let documentsById = new Map();
 let archiveInfo, archiveCursor, vehicleNames = new Map();
@@ -15,6 +16,9 @@ function signedOut(message) {
   selectedVehicle = null;
   garage.hidden = true;
   el('logout').hidden = true;
+  el('account-menu').hidden = true;
+  el('account-menu').open = false;
+  el('vehicle-picker').hidden = true;
   el('files').hidden = true;
   archiveInfo = null;
   vehicleNames.clear();
@@ -33,10 +37,11 @@ function garageUnavailable(message, retry = true) {
   login.hidden = true;
   garage.hidden = false;
   el('logout').hidden = false;
+  el('account-menu').hidden = false;
   el('retry').hidden = !retry;
 }
 
-function choose(vehicle, button) {
+function choose(vehicle) {
   selectedVehicle = vehicle;
   selectedKind = 'timeline';
   el('account-archive').hidden = true;
@@ -44,7 +49,7 @@ function choose(vehicle, button) {
   el('energy-tab').hidden = vehicle.hasEnergy !== true;
   documents = [];
   documentsById = new Map();
-  for (const other of el('vehicles').children) other.setAttribute('aria-pressed',String(other === button));
+  el('vehicles').value = vehicle.id;
   el('files').hidden = false;
   el('files-title').textContent = vehicle.name;
   return loadSection();
@@ -125,7 +130,8 @@ async function showArchive(cursor = null) {
   const current = ++selection, scope = el('archive-scope').value;
   const rows = el('archive-rows'), message = el('archive-status'), more = el('archive-more');
   selectedVehicle = null;
-  for (const other of el('vehicles').children) other.setAttribute('aria-pressed','false');
+  el('vehicles').value = '';
+  el('account-menu').open = false;
   el('files').hidden = true;
   el('open-archive').hidden = true;
   el('account-archive').hidden = false;
@@ -170,14 +176,14 @@ async function start() {
     garage.hidden = false;
     login.hidden = true;
     el('logout').hidden = false;
-    const buttons = vehicles.map(vehicle => {
-      const button = element('button', 'vehicle', vehicle.name);
-      button.addEventListener('click', () => choose(vehicle, button));
-      return button;
-    });
-    el('vehicles').replaceChildren(...buttons);
+  el('account-menu').hidden = false;
+    vehicleOptions = vehicles;
+    const placeholder = new Option('Selecciona un vehículo', '');
+    placeholder.disabled = true;
+    el('vehicles').replaceChildren(placeholder, ...vehicles.map(vehicle => new Option(vehicle.name, vehicle.id)));
+    el('vehicle-picker').hidden = !vehicles.length;
     status.textContent = vehicles.length || archive ? '' : 'Tu cuenta aún no tiene vehículos asignados.';
-    if (vehicles.length) await choose(vehicles[0], buttons[0]);
+    if (vehicles.length) await choose(vehicles[0]);
     else if (archive) await showArchive();
   } catch (error) {
     if (error.status === 401) {
@@ -197,6 +203,20 @@ async function start() {
   }
 }
 
+const accountMenu = el('account-menu');
+document.addEventListener('click', event => {
+  if (accountMenu.open && !accountMenu.contains(event.target)) accountMenu.open = false;
+});
+document.addEventListener('keydown', event => {
+  if (event.key === 'Escape' && accountMenu.open) {
+    accountMenu.open = false;
+    accountMenu.querySelector('summary').focus();
+  }
+});
+el('vehicles').addEventListener('change', event => {
+  const vehicle = vehicleOptions.find(item => item.id === event.target.value);
+  if (vehicle) choose(vehicle);
+});
 el('retry').addEventListener('click', start);
 for (const item of el('sections').children) {
   item.addEventListener('click', () => {

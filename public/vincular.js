@@ -39,6 +39,8 @@ const errors = {
 };
 
 function showEntry(message) {
+  byId('pair-title').textContent = 'Vincular móvil';
+  byId('handoff').hidden = true;
   reviewedCode = '';
   review.hidden = true;
   login.hidden = true;
@@ -58,7 +60,7 @@ async function submit(operation, code) {
       body: JSON.stringify({ userCode: code })
     });
     if (result.status === 401) {
-      showEntry('Identifícate con la cuenta propietaria de tu archivo.');
+      showEntry('Elige la cuenta de Google que utilizas para guardar tus viajes.');
       form.hidden = true;
       login.hidden = false;
       return;
@@ -77,14 +79,16 @@ async function submit(operation, code) {
       review.hidden = true;
       reviewedCode = '';
       remember('');
-      status.textContent = 'Vinculación autorizada. Vuelve a la app CarDayLog para completar la conexión.';
+      showHandoff();
+      try { sessionStorage.setItem('cardaylog.authorizedAt', String(Date.now())); } catch {}
       return;
     }
     if (data.userCode !== code) throw new Error('Unexpected code');
     reviewedCode = code;
     byId('display-code').textContent = format(code);
     byId('identity').textContent = data.account ? 'Cuenta de Google: ' + data.account : 'Cuenta de Google identificada.';
-    status.textContent = 'Solicitud encontrada. Confirma la vinculación desde esta pantalla.';
+    byId('pair-title').textContent = 'Autorizar móvil';
+    status.textContent = '';
     review.hidden = false;
   } catch {
     showEntry('No se pudo completar la comprobación. Revisa la conexión y vuelve a intentar con el código del móvil.');
@@ -127,20 +131,21 @@ async function loadDevices() {
     if (!result.ok) {
       label.textContent = result.status === 401 ? 'Identifícate con Google para consultar tus móviles.' :
         result.status === 403 ? 'Solo el propietario puede gestionar los móviles.' : 'No se ha podido cargar la lista de móviles.';
-      if (result.status === 401) login.hidden = false;
+      if (result.status === 401 || result.status === 403) login.hidden = false;
       return;
     }
     const rows = (await result.json()).devices;
     label.textContent = rows.length ? 'Móviles con acceso a tu archivo' : 'Aún no hay móviles vinculados desde esta pantalla.';
     for (const { producerId, linkedAt } of rows) {
       const row = document.createElement('li');
-      const name = 'Android · ' + producerId.slice(-8);
+      const name = 'Móvil Android';
+      const reference = producerId.slice(-8);
       const remove = document.createElement('button');
       remove.type = 'button';
       remove.className = 'quiet';
       remove.textContent = 'Revocar acceso';
       remove.addEventListener('click', async () => {
-        if (!window.confirm('¿Revocar la sincronización de ' + name + '? Los datos ya archivados se conservarán.')) return;
+        if (!window.confirm('¿Revocar la sincronización de ' + name + ' (' + reference + ')? Los datos ya archivados se conservarán.')) return;
         remove.disabled = true;
         try {
           const result = await fetch('/api/portal?action=pair-revoke', {
@@ -148,11 +153,15 @@ async function loadDevices() {
           });
           if (!result.ok) throw new Error('Rejected');
           await loadDevices();
-          label.textContent = 'Acceso del móvil revocado.';
+          status.textContent = 'Acceso del móvil revocado.';
         } catch { label.textContent = 'No se ha podido confirmar la revocación.'; }
         finally { remove.disabled = false; }
       });
-      row.append(name + ' · vinculado el ' + new Date(linkedAt * 1000).toLocaleDateString('es-ES') + ' ', remove);
+      const title = document.createElement('strong');
+      title.textContent = name;
+      const metadata = document.createElement('small');
+      metadata.textContent = 'Vinculado el ' + new Date(linkedAt * 1000).toLocaleDateString('es-ES') + ' · ' + reference;
+      row.append(title,metadata,remove);
       devices.append(row);
     }
   } catch { label.textContent = 'No se ha podido cargar la lista de móviles.'; }
@@ -160,20 +169,45 @@ async function loadDevices() {
 }
 byId('manage').addEventListener('click', loadDevices);
 
+function showHandoff() {
+  byId('pair-title').textContent = 'Vuelve a CarDayLog';
+  status.textContent = 'Has autorizado el móvil con tu cuenta de Google. Abre la app y confirma tu cuenta si te lo pide.';
+  byId('handoff').hidden = false;
+  form.hidden = true;
+  review.hidden = true;
+  login.hidden = true;
+}
+
 const url = new URL(location.href);
 const supplied = new URLSearchParams(url.hash.slice(1)).get('code');
 const code = supplied === null ? recalled() : normalize(supplied);
 const access = url.searchParams.get('access');
-if (url.hash || url.search) history.replaceState(null, '', '/vincular.html');
+let management = url.searchParams.get('view') === 'devices';
+let recentlyAuthorized = false;
+try {
+  if (code || supplied) sessionStorage.removeItem('cardaylog.authorizedAt');
+  recentlyAuthorized = Date.now() - Number(sessionStorage.getItem('cardaylog.authorizedAt')) < 600000;
+  management ||= Boolean(access && !code && sessionStorage.getItem('cardaylog.manage'));
+  if (management) sessionStorage.setItem('cardaylog.manage','1');
+  else sessionStorage.removeItem('cardaylog.manage');
+} catch {}
+if (url.hash || url.search) history.replaceState(null, '', management ? '/vincular.html?view=devices' : '/vincular.html');
 if (code) {
   remember(code);
   input.value = format(code);
 }
-if (['cancelled', 'expired', 'retry'].includes(access)) {
+if (management) {
+  byId('pair-title').textContent = 'Móviles vinculados';
+  form.hidden = true;
+  byId('management').hidden = false;
+  loadDevices();
+} else if (['cancelled', 'expired', 'retry'].includes(access)) {
   showEntry(access === 'cancelled' ? 'Se ha cancelado el acceso con Google.' : 'Vuelve a iniciar sesión para comprobar el código.');
   login.hidden = false;
 } else if (code) {
   submit('review', code);
+} else if (!supplied && recentlyAuthorized) {
+  showHandoff();
 } else {
   showEntry(supplied ? errors[400] : 'Introduce el código de ocho caracteres que ves en el móvil.');
 }
