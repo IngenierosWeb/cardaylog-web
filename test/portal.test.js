@@ -68,6 +68,25 @@ test('rechaza identificadores inválidos y propaga denegaciones del archivo', as
   assert.equal(response.headers['Set-Cookie'], undefined);
 });
 
+test('energía solo del vehículo autorizado y valores archivados con unidades', async t => {
+  const sample = {at:'2026-03-24T11:00:00Z',value:0,internal:'private'};
+  t.mock.method(globalThis,'fetch',async (url,options) => {
+    assert.equal(options.headers.Authorization,'Bearer synthetic-id-token');
+    if (url.pathname.endsWith('/vehicles')) return Response.json({vehicles:[{id:'van',name:'Vehículo',hasEnergy:true}]});
+    assert.equal(url.href,api.href+'v1/web/vehicles/van/energy');
+    return Response.json({devices:[{type:'smartshunt',name:'SmartShunt',latestAt:sample.at,mac:'private',
+      metrics:[{label:'Corriente',value:0,unit:'A'},{value:null}],series:[{label:'Corriente',unit:'A',points:[sample]}],
+      history:{readings:1,blocks:0}}]});
+  });
+  assert.equal((await invoke({action:'vehicles'})).body.vehicles[0].hasEnergy,true);
+  assert.equal((await invoke({action:'energy',vehicle:'../other'})).code,400);
+  const response = await invoke({action:'energy',vehicle:'van'});
+  const [device] = response.body.devices;
+  assert.deepEqual(device.metrics,[{label:'Corriente',value:0,unit:'A'}]);
+  assert.deepEqual(device.series[0].points,[{at:sample.at,value:0}]);
+  assert.equal('mac' in device,false);
+});
+
 test('el retorno crea sesión y permite reintentar el archivo sin repetir Google', async t => {
   const start = await invoke({ action: 'google' }, { signedIn: false });
   const auth = new URL(start.headers.Location).searchParams;
