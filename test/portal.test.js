@@ -11,9 +11,9 @@ const origin = 'https://portal.example';
 const api = new URL('https://archive.example/jumper-api/');
 Object.assign(process.env, { PORTAL_ORIGIN: origin, CAR_DAY_LOG_API_ORIGIN: api.href, GOOGLE_CLIENT_ID: 'test', GOOGLE_CLIENT_SECRET: 'test-secret', SESSION_KEY: key.toString('base64') });
 
-async function invoke(query, { signedIn = true, headers = {}, method = 'GET' } = {}) {
+async function invoke(query, { signedIn = true, headers = {}, method = 'GET', body } = {}) {
   const token = seal({ token: 'synthetic-id-token', exp: now() + 600 }, key, sessionCookie);
-  const req = { headers: { host: 'portal.example', cookie: signedIn ? cookie(sessionCookie, token, 600).split(';')[0] : '', ...headers }, query, method };
+  const req = { headers: { host: 'portal.example', cookie: signedIn ? cookie(sessionCookie, token, 600).split(';')[0] : '', ...headers }, query, method, body };
   const res = { code: 200, headers: {}, status(code) { this.code = code; return this; }, json(body) { this.body = body; return this; }, setHeader(k, v) { this.headers[k] = v; }, end(body) { this.body = body; } };
   await handler(req, res);
   return res;
@@ -34,6 +34,57 @@ test('origen, autenticación y cierre de sesión', async () => {
   const result = await invoke({ action: 'logout' }, { method: 'POST', headers: { origin } });
   assert.equal(result.code, 204);
   assert.ok(result.headers['Set-Cookie'].every(item => item.includes('Max-Age=0')));
+});
+
+test('vinculación Android requiere POST, origen propio, sesión y un código humano válido', async t => {
+  const headers = { origin, 'content-type': 'application/json' };
+  const options = { method: 'POST', headers, body: { userCode: 'ABCDWXYZ' } };
+  const review = { action: 'pair-review' };
+  const call = t.mock.method(globalThis, 'fetch', async (url, opts) => {
+    assert.equal(url.origin, api.origin);
+    assert.equal(opts.headers.Authorization, 'Bearer synthetic-id-token');
+    assert.deepEqual(JSON.parse(opts.body), options.body);
+    assert.equal(opts.redirect, 'error');
+    if (url.pathname.endsWith('/review')) return Response.json({ userCode: 'ABCDWXYZ', expiresIn: 123, unrelated: 'private' });
+    assert.equal(url.href, api.href + 'v1/web/device-pairings/confirm');
+    return Response.json({ status: 'linked', credential: 'never-forward' });
+  });
+  assert.equal((await invoke(review)).code, 405);
+  assert.equal((await invoke(review, { ...options, signedIn: false })).code, 401);
+  assert.equal((await invoke(review, { ...options, headers: { ...headers, origin: 'https://other.example' } })).code, 403);
+  assert.equal((await invoke(review, { ...options, headers: { origin } })).code, 415);
+  assert.equal((await invoke(review, { ...options, body: { userCode: '../foreign' } })).code, 400);
+  assert.equal(call.mock.callCount(), 0);
+  assert.deepEqual((await invoke(review, options)).body, { userCode: 'ABCDWXYZ', expiresIn: 123, account: null });
+  assert.deepEqual((await invoke({ action: 'pair-confirm' }, options)).body, { status: 'linked' });
+});
+
+test('el retorno de OAuth solo admite el destino fijo de la vinculación', async t => {
+  const start = await invoke({ action: 'google', intent: 'pair', returnTo: 'https://external.example' });
+  const headers = { cookie: start.headers['Set-Cookie'].split(';')[0] };
+  const flow = unseal(headers.cookie.slice(flowCookie.length + 1), key, flowCookie);
+  t.mock.method(OAuth2Client.prototype, 'getToken', async () => ({ tokens: { id_token: 'signed-synthetic' } }));
+  t.mock.method(OAuth2Client.prototype, 'verifyIdToken', async () => ({ getPayload: () => ({ sub: 'synthetic', nonce: flow.nonce, exp: now() + 300 }) }));
+  const callback = await invoke({ action: 'callback', code: 'example', state:flow.state }, { headers });
+  assert.equal(callback.headers.Location, '/vincular.html?access=connected');
+  const cancel = await invoke({ action: 'callback', error: 'access_denied', state: flow.state }, { headers });
+  assert.equal(cancel.headers.Location, '/vincular.html?access=cancelled');
+});
+
+test('gestión de móviles filtra la respuesta y exige confirmación autenticada en el origen', async t => {
+  const producerId = '12345678-0000-4000-8000-123456789abc';
+  const options = { method:'POST', headers:{origin, 'content-type':'application/json'}, body:{producerId} };
+  t.mock.method(globalThis,'fetch',async (url, opts) => {
+    assert.equal(opts.headers.Authorization, 'Bearer synthetic-id-token');
+    if (opts.method === 'GET') return Response.json({devices:[{producerId, linkedAt:123, privateField:'hidden'}]});
+    assert.equal(url.href,api.href+'v1/web/device-pairings/revoke');
+    assert.deepEqual(JSON.parse(opts.body),{producerId});
+    return Response.json({status:'revoked',other:'omit'});
+  });
+  assert.deepEqual((await invoke({action:'pair-devices'})).body,{devices:[{producerId, linkedAt:123}]});
+  assert.equal((await invoke({action:'pair-revoke'}, {...options, body:{producerId:'../wrong'}})).code,400);
+  assert.equal((await invoke({action:'pair-revoke'}, {...options, signedIn:false})).code,401);
+  assert.deepEqual((await invoke({action:'pair-revoke'}, options)).body,{status:'revoked'});
 });
 
 test('OAuth con Google usa callback fijo, PKCE, nonce y state; callback inválido se cierra', async () => {
