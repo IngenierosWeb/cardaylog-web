@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#163a3b">
+  <title>Vincular móvil · CarDayLog</title>
+  <link rel="stylesheet" href="/site.css">
+  <script type="module" src="/vincular.js"></script>
+</head>
+<body>
+  <header><div class="frame top"><a class="brand" href="/"><span class="mark" aria-hidden="true">C</span>CarDayLog</a></div></header>
+  <main class="frame">
+    <h1 class="vehicle-heading">Vincular mi móvil</h1>
+    <p id="status" role="status" aria-live="polite"></p>
+    <form id="lookup">
+      <label for="pair-code">Código que aparece en tu app CarDayLog</label>
+      <input id="pair-code" type="text" maxlength="12" autocapitalize="characters" spellcheck="false" autocomplete="off" placeholder="XXXX-XXXX" required>
+      <button class="quiet" type="submit">Revisar código</button>
+    </form>
+    <a id="login" class="primary" href="/auth/google?intent=pair" hidden>Continuar con Google</a>
+    <section id="review" hidden>
+      <h2 id="display-code"></h2>
+      <p>Comprueba que el código coincide con el de la app que tienes abierta en tu móvil. Al confirmar, este dispositivo podrá sincronizar con tu archivo.</p>
+      <p id="identity"></p>
+      <button id="confirm" type="button" class="primary">Vincular este móvil</button>
+      <button id="cancel" type="button" class="quiet">Cancelar</button>
+      <a href="/auth/google?intent=pair">Usar otra cuenta</a>
+    </section>
+    <section aria-label="Móviles de tu cuenta">
+      <button id="manage" class="quiet" type="button">Consultar móviles vinculados</button>
+      <p id="device-status" role="status"></p>
+      <ul id="devices"></ul>
+    </section>
+    <p><a href="/">Volver al garaje</a></p>
+    <noscript>Activa JavaScript para confirmar el código del móvil.</noscript>
+  </main>
+</body>
+</html>
