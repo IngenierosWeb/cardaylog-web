@@ -3,6 +3,7 @@ import { OAuth2Client, CodeChallengeMethod } from 'google-auth-library';
 import { energyDevice, timelineEvent, tripView } from '../lib/read-model.js';
 import { legacyView } from '../lib/legacy-journal.js';
 import { allowedDownload, cookie, flowCookie, now, readCookie, seal, sessionCookie, settings, unseal, validId } from '../lib/security.js';
+import { devicePairing } from '../lib/device-pairing.js';
 
 function redirect(res, destination) {
   res.setHeader('Location', destination);
@@ -36,7 +37,8 @@ async function login(req, res, config, action) {
     const { codeVerifier, codeChallenge } = await client.generateCodeVerifierAsync();
     const state = randomBytes(32).toString('base64url');
     const nonce = randomBytes(32).toString('base64url');
-    const flow = seal({ state, nonce, codeVerifier, exp: now() + 600 }, config.key, flowCookie);
+    const pairing = req.query.intent === 'pair';
+    const flow = seal({ state, nonce, codeVerifier, pairing, exp: now() + 600 }, config.key, flowCookie);
     res.setHeader('Set-Cookie', cookie(flowCookie, flow, 600));
     return redirect(res, client.generateAuthUrl({
       scope: ['openid', 'email'], state, nonce, code_challenge: codeChallenge,
@@ -44,26 +46,27 @@ async function login(req, res, config, action) {
     }));
   }
   const flow = unseal(readCookie(req, flowCookie), config.key, flowCookie);
+  const returnPage = flow?.pairing === true ? '/vincular.html' : '/';
   res.setHeader('Set-Cookie', [cookie(flowCookie), cookie(sessionCookie)]);
-  if (!flow || flow.state !== req.query.state) return redirect(res, '/?access=expired');
-  if (req.query.error === 'access_denied') return redirect(res, '/?access=cancelled');
-  if (typeof req.query.code !== 'string') return redirect(res, '/?access=retry');
+  if (!flow || flow.state !== req.query.state) return redirect(res, returnPage + '?access=expired');
+  if (req.query.error === 'access_denied') return redirect(res, returnPage + '?access=cancelled');
+  if (typeof req.query.code !== 'string') return redirect(res, returnPage + '?access=retry');
   let tokens, ticket;
   try {
     ({ tokens } = await client.getToken({ code: req.query.code, codeVerifier: flow.codeVerifier }));
     ticket = await client.verifyIdToken({ idToken: tokens.id_token, audience: config.clientId });
   } catch {
     console.warn('Google token exchange or verification failed');
-    return redirect(res, '/?access=retry');
+    return redirect(res, returnPage + '?access=retry');
   }
   const claims = ticket.getPayload();
-  if (!claims?.sub || claims.nonce !== flow.nonce || claims.exp <= now()) return redirect(res, '/?access=retry');
+  if (!claims?.sub || claims.nonce !== flow.nonce || claims.exp <= now()) return redirect(res, returnPage + '?access=retry');
   const exp = Math.min(claims.exp, now() + 3600);
   const value = seal({ token: tokens.id_token, exp }, config.key, sessionCookie);
   const session = cookie(sessionCookie, value, exp - now());
   if (Buffer.byteLength(session) > 4096) throw new Error('Session too large');
   res.setHeader('Set-Cookie', [cookie(flowCookie), session]);
-  return redirect(res, '/?access=connected');
+  return redirect(res, returnPage + '?access=connected');
 }
 
 export default async function handler(req, res) {
@@ -78,6 +81,7 @@ export default async function handler(req, res) {
     res.setHeader('Set-Cookie', [cookie(sessionCookie), cookie(flowCookie)]);
     return res.status(204).end();
   }
+  if (['pair-review', 'pair-confirm', 'pair-devices', 'pair-revoke'].includes(action)) return devicePairing(req, res, config, action);
   if (req.method !== 'GET') return error(res, 405);
   try {
     if (action === 'google' || action === 'callback') return await login(req, res, config, action);
