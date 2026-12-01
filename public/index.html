@@ -9,7 +9,7 @@
   <script type="module" src="/portal.js"></script>
 </head>
 <body>
-  <header><div class="frame top"><a class="brand" href="/"><span class="mark" aria-hidden="true">C</span>CarDayLog</a><button id="logout" class="quiet" hidden>Cerrar sesión</button></div></header>
+  <header><div class="frame top"><a class="brand" href="/"><span class="mark" aria-hidden="true">C</span>CarDayLog</a><details class="account-menu" id="account-menu" hidden><summary>Mi cuenta</summary><nav aria-label="Mi cuenta"><button id="open-archive" type="button" hidden>Archivo de mi cuenta</button><a href="/vincular.html?view=devices">Móviles vinculados</a><button id="logout" type="button" hidden>Cerrar sesión</button></nav></details></div></header>
   <main class="frame">
     <p id="status" role="status" aria-live="polite">Cargando el garaje…</p>
     <section id="login" class="welcome" hidden>
@@ -18,10 +18,8 @@
       <div class="art" aria-hidden="true"><div class="folder"><div class="sheet"></div><div class="pocket"><span>CarDayLog</span></div></div></div>
     </section>
     <section id="garage" hidden>
-      <div id="vehicles" role="group" aria-label="Seleccionar vehículo"></div>
-      <button id="open-archive" class="quiet" type="button" hidden>Archivo de mi cuenta</button>
+      <label class="garage-switch" id="vehicle-picker" hidden>Mi garaje<select id="vehicles" aria-label="Seleccionar vehículo"></select></label>
       <section id="account-archive" hidden aria-labelledby="archive-title">
-        <p><a href="/vincular.html">Vincular o gestionar móviles</a></p>
         <h1 id="archive-title" class="vehicle-heading">Archivo de mi cuenta</h1>
         <label>Mostrar <select id="archive-scope"><option value="all">Todos los registros</option><option value="unassigned">Sin vehículo identificado</option></select></label>
         <p id="archive-status" role="status"></p>
@@ -29,7 +27,7 @@
         <button id="archive-more" class="quiet" type="button" hidden>Cargar más</button>
       </section>
       <section id="files" aria-labelledby="files-title" hidden>
-        <h1 id="files-title" class="vehicle-heading">Mi vehículo</h1>
+        <h1 id="files-title" class="sr-only">Mi vehículo</h1>
         <div id="sections" class="section-nav" role="group" aria-label="Tipo de información">
           <button class="vehicle" type="button" data-kind="timeline">Historial</button>
           <button class="vehicle" type="button" data-kind="trips">Trayectos</button>
@@ -37,7 +35,7 @@
           <button class="vehicle" type="button" data-kind="documents">Documentos</button>
           <button class="vehicle" type="button" data-kind="files">Archivos técnicos</button>
         </div>
-        <h2 id="section-title">Historial</h2>
+        <h2 class="sr-only" id="section-title">Historial</h2>
         <label id="category-filter" hidden>Categoría <select id="category"></select></label>
         <p id="file-status" role="status"></p>
         <ul id="documents" class="record-list"></ul>

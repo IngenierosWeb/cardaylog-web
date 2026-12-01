@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import { OAuth2Client } from 'google-auth-library';
 import handler from '../api/portal.js';
-import { amount, duration, metric, physicalDocument, projectRoute, readingDate } from '../public/vehicle-history.js';
+import { amount, duration, metric, physicalDocument, projectRoute, readingDate, tripField } from '../public/vehicle-history.js';
 import { allowedDownload, cookie, flowCookie, now, seal, sessionCookie, unseal } from '../lib/security.js';
 
 const key = randomBytes(32);
@@ -248,7 +248,7 @@ test('solo la ficha del trayecto entrega su traza; el resumen solo muestra magni
   assert.equal(trip.routeSegments[0].length,2);
   assert.equal(metric(trip.distanceKm,'km'),'0 km');
   assert.equal(metric(trip.estimatedLiters,'l'),null);
-  assert.equal(duration(90),'1 min');
+  assert.equal(duration(90),'1 min 30 s');
   assert.equal(amount(null),null);
 });
 
@@ -365,4 +365,14 @@ test('redirige al ticket del backend y rechaza destinos externos', async t => {
   assert.equal(response.headers.Location, url);
   assert.throws(() => allowedDownload('https://external.example/receipt', api));
   assert.throws(() => allowedDownload(api.href + 'admin', api));
+});
+
+test('el historial presenta las mediciones de trayecto archivadas en unidades legibles', () => {
+  const format = (label,value) => tripField({label,value}).value;
+  assert.equal(format('Distancia registrada','8.565791289618925 km'),'8,57 km');
+  assert.equal(format('Duración','1362 s'),'22 min 42 s');
+  assert.equal(format('Cobertura de combustible','1266.7069999999999 s'),'21 min 6 s');
+  assert.equal(format('Muestras','17578'),'17.578');
+  assert.equal(format('Duración','0 s'),'0 s');
+  assert.equal(format('Duración','Sin registrar'),'Sin registrar');
 });

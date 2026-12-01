@@ -130,9 +130,6 @@ body > header { background: var(--ink); color: white; }
 .top .quiet:hover { background: #28504c; }
 .top :focus-visible { outline-color: var(--accent); }
 .vehicle-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 1rem; margin-bottom: 1rem; }
-#vehicles { display: flex; flex-wrap: wrap; gap: .5rem; margin-block: .75rem 1.5rem; }
-#vehicles:empty { display: none; }
-#vehicles .vehicle[aria-pressed="true"] { background: var(--surface-soft); color: var(--ink); border-color: var(--brand); }
 #sections, .section-nav {
   display: flex;
   flex-wrap: wrap;
@@ -273,10 +270,6 @@ details[open] > summary { margin-bottom: .8rem; }
   #viewer-title { font-size: 1.15rem; }
 }
 
-/* A vehicle switcher is meaningful when a choice is available. */
-#vehicles:has(> :only-child) { display: none; }
-#garage:has(#account-archive:not([hidden])) #vehicles:has(> :only-child) { display: flex; }
-#open-archive { margin-block: .5rem 1rem; }
 #archive-status:not(:empty) { margin-block: .75rem; }
 #category-filter {
   display: inline-flex; align-items: center; flex-wrap: wrap;
@@ -300,17 +293,45 @@ details[open] > summary { margin-bottom: .8rem; }
   .record-body > .record-actions { grid-column: 2 / span 2; grid-row: 1 / span 3; margin-top: 0; justify-content: flex-end; }
   .record-body > .record-detail { grid-column: 1 / -1; }
 }
-@media (max-width: 30rem) {
-  #sections {
-    display: grid;
-    grid-template-columns: 1fr 1fr 1.1fr 1.2fr;
-    align-items: stretch;
-  }
-  #sections button { padding: .4rem .1rem; font-size: .865rem; }
-}
 .energy-series svg { display: block; width: min(100%,36rem); margin-block: 1rem .5rem; color: var(--brand); background: var(--surface); }
 .energy-readings { border-collapse: collapse; font-variant-numeric: tabular-nums; }
 .energy-readings th, .energy-readings td { padding: .35rem .75rem; border-bottom: 1px solid var(--line); text-align: left; }
-@media (max-width: 30rem) {
-  #sections:has(#energy-tab:not([hidden])) { display: flex; flex-wrap: wrap; }
+
+/* The garage is a vehicle workspace. Account actions live in the header. */
+.sr-only { position:absolute; width:1px; height:1px; padding:0; margin:-1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
+.account-menu { position:relative; }
+.account-menu > summary { list-style:none; display:flex; align-items:center; gap:.65rem; min-height:44px; padding:.45rem .8rem; color:white; border:1px solid #769390; border-radius:.6rem; }
+.account-menu > summary::-webkit-details-marker { display:none; }
+.account-menu > summary::after { content:"⌄"; }
+.account-menu nav { position:absolute; z-index:5; right:0; top:calc(100% + .4rem); width:13rem; padding:.3rem; background:var(--surface); border:1px solid var(--line); border-radius:.75rem; box-shadow:0 .5rem 1.5rem #17383824; }
+.account-menu nav > * { display:block; width:100%; min-height:44px; padding:.65rem .8rem; text-decoration:none; text-align:left; color:var(--ink); background:transparent; border:0; border-radius:.4rem; }
+.account-menu nav > *:hover { background:var(--surface-soft); }
+.garage-switch { display:grid; gap:.2rem; width:fit-content; max-width:100%; margin-bottom:.8rem; color:var(--muted); font-weight:600; }
+.garage-switch #vehicles { display:block; margin:0; min-width:0; max-width:100%; width:auto; padding:.2rem 1.75rem .25rem .4rem; margin-left:-.4rem; font-size:clamp(1.35rem,5vw,1.9rem); font-weight:700; letter-spacing:-.03em; border-color:transparent; color:var(--ink); background:transparent; }
+.garage-switch #vehicles:hover { background:var(--surface-soft); }
+#sections { display:flex; flex-wrap:wrap; gap:.25rem; padding:.25rem; margin:.85rem 0 1.25rem; width:fit-content; max-width:100%; border:1px solid var(--line); border-radius:.8rem; background:#e9ede6; }
+#sections button { border-radius:.55rem; padding:.55rem .85rem; }
+#sections button[aria-pressed="true"] { color:white; background:var(--brand); }
+#sections button[aria-pressed="true"]::after { display:none; }
+.record-list:not(:empty), #documents:not(:empty) { border:1px solid var(--line); border-radius:.85rem; overflow:hidden; }
+.metric-value { overflow-wrap:anywhere; }
+.metric-list { gap:.7rem 1.5rem; }
+.record-detail > summary { min-height:44px; align-content:center; }
+.pairing.frame { max-width:34rem; }
+.back-link { display:inline-flex; min-height:44px; align-items:center; text-decoration:none; font-weight:600; }
+.pair-card { background:var(--surface); border:1px solid var(--line); border-top:4px solid var(--brand); border-radius:1rem; padding:clamp(1.1rem,4vw,2rem); }
+.pair-card h1 { font-size:clamp(1.65rem,6vw,2.25rem); margin-bottom:.75rem; }
+.pair-card #status:not(:empty) { margin:0 0 1rem; padding:0; background:none; border:none; font-size:1rem; color:var(--muted); }
+.pair-card form, .pair-card #review, #handoff, #management { display:grid; gap:.85rem; }
+.pair-card #review > a { justify-self:center; padding:.5rem; }
+.pair-card #pair-code, #display-code { width:100%; padding:.75rem; border:1px solid var(--line); border-radius:.6rem; font:600 1.35rem/1.35 ui-monospace,monospace; text-align:center; letter-spacing:.12em; color:var(--ink); background:var(--surface-soft); }
+.pair-card .primary { width:100%; min-height:48px; }
+#identity, #device-status, #devices small { color:var(--muted); overflow-wrap:anywhere; }
+#devices li { display:grid; gap:.4rem; padding-block:.8rem; border-top:1px solid var(--line); }
+#devices .quiet { justify-self:start; }
+@media (max-width:38rem) {
+  #sections { width:100%; display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:.15rem; }
+  #sections button { min-height:44px; padding:.4rem; font-size:.9rem; }
+  .record-date { color:var(--brand); }
+  #documents > li { padding:1rem; }
 }

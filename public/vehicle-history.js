@@ -5,9 +5,11 @@ export const amount = value => Number.isFinite(value) ? euro.format(value) : nul
 
 export function duration(seconds) {
   if (!Number.isFinite(seconds) || seconds < 0) return null;
-  const minutes = Math.floor(seconds / 60);
+  const total = Math.floor(seconds);
+  const minutes = Math.floor(total / 60);
   if (minutes >= 60) return Math.floor(minutes / 60) + ' h ' + minutes % 60 + ' min';
-  return minutes ? minutes + ' min' : Math.floor(seconds) + ' s';
+  if (!minutes) return total + ' s';
+  return minutes + ' min' + (total % 60 ? ' ' + total % 60 + ' s' : '');
 }
 
 export function readingDate(value) {
@@ -61,4 +63,16 @@ export function projectRoute(segments, width = 560, height = 220) {
   return pieces.map(line => line.map(([lat,lon]) => [
     width / 2 + (lon-midLon)*lonScale*scale, height / 2 - (lat-midLat)*scale
   ]));
+}
+
+export function tripField(field) {
+  const raw = String(field.value ?? '').trim();
+  const match = /^(\d+(?:[.,]\d+)?)(?:\s*(km|s))?$/.exec(raw);
+  if (!match) return field;
+  const number = Number(match[1].replace(',', '.'));
+  if (!Number.isFinite(number)) return field;
+  if (field.label === 'Distancia registrada' && match[2] === 'km') return {label:'Distancia', value:metric(number,'km')};
+  if (['Duración','Cobertura de combustible'].includes(field.label) && match[2] === 's') return {...field,value:duration(number)};
+  if (field.label === 'Muestras' && !match[2]) return {...field,value:numbers.format(number)};
+  return field;
 }
