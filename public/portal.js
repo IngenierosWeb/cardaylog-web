@@ -189,7 +189,7 @@ async function start() {
       };
       return signedOut(messages[result] || '');
     }
-    if (error.reason === 'access_denied') return garageUnavailable('Tu cuenta de Google está identificada, pero no tiene acceso al garaje. Pide una invitación o cierra la sesión para cambiar de cuenta.');
+    if (error.reason === 'access_denied') return garageUnavailable('Tu cuenta de Google está identificada, pero no tiene acceso al garaje. Cierra la sesión y comprueba que has elegido la cuenta correcta.');
     if (error.reason === 'archive_unavailable') return garageUnavailable('Has iniciado sesión con Google. El archivo de vehículos no está disponible en este momento. Puedes reintentar sin volver a identificarte.');
     signedOut(error.status === 503 ? 'El acceso está pendiente de configuración.' : 'No se pudo contactar con CarDayLog. Comprueba tu conexión y vuelve a intentarlo.');
     login.hidden = true;
