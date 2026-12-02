@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Demo garage · CarDayLog</title><link rel="stylesheet" href="/site.css">
+  <script src="/review.js" defer></script>
+</head>
+<body>
+  <header><div class="frame top"><span class="brand">CarDayLog</span></div></header>
+  <main class="frame">
+    <h1>Demo garage</h1>
+    <p>Use your review password to open the sample vehicle and trip. Use a fresh installation when linking a test phone.</p>
+    <form method="post" action="/auth/review">
+      <label for="password">Review password</label>
+      <input id="password" name="password" type="password" autocomplete="current-password" maxlength="128" required>
+      <p id="error" role="alert" hidden>The password was not recognised. Enter the review password supplied with the app.</p>
+      <button class="primary" type="submit">Open demo garage</button>
+    </form>
+  </main>
+</body>
+</html>

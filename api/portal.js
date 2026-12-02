@@ -3,6 +3,7 @@ import { OAuth2Client, CodeChallengeMethod } from 'google-auth-library';
 import { energyDevice, timelineEvent, tripView } from '../lib/read-model.js';
 import { legacyView } from '../lib/legacy-journal.js';
 import { allowedDownload, cookie, flowCookie, now, readCookie, seal, sessionCookie, settings, unseal, validId } from '../lib/security.js';
+import { reviewLogin } from '../lib/review-login.js';
 import { devicePairing } from '../lib/device-pairing.js';
 
 function redirect(res, destination) {
@@ -76,6 +77,7 @@ export default async function handler(req, res) {
   try { config = settings(); } catch { return error(res, 503); }
   if (req.headers.host !== new URL(config.origin).host) return error(res, 403);
   const { action, vehicle, document, disposition } = req.query;
+  if (action === 'review') return reviewLogin(req, res, config);
   if (action === 'logout') {
     if (req.method !== 'POST' || req.headers.origin !== config.origin) return error(res, 403);
     res.setHeader('Set-Cookie', [cookie(sessionCookie), cookie(flowCookie)]);
