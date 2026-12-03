@@ -11,13 +11,36 @@ const origin = 'https://portal.example';
 const api = new URL('https://archive.example/jumper-api/');
 Object.assign(process.env, { PORTAL_ORIGIN: origin, CAR_DAY_LOG_API_ORIGIN: api.href, GOOGLE_CLIENT_ID: 'test', GOOGLE_CLIENT_SECRET: 'test-secret', SESSION_KEY: key.toString('base64') });
 
-async function invoke(query, { signedIn = true, headers = {}, method = 'GET', body } = {}) {
-  const token = seal({ token: 'synthetic-id-token', exp: now() + 600 }, key, sessionCookie);
+async function invoke(query, { signedIn = true, headers = {}, method = 'GET', body, idToken = 'synthetic-id-token' } = {}) {
+  const token = seal({ token: idToken, exp: now() + 600 }, key, sessionCookie);
   const req = { headers: { host: 'portal.example', cookie: signedIn ? cookie(sessionCookie, token, 600).split(';')[0] : '', ...headers }, query, method, body };
   const res = { code: 200, headers: {}, status(code) { this.code = code; return this; }, json(body) { this.body = body; return this; }, setHeader(k, v) { this.headers[k] = v; }, end(body) { this.body = body; } };
   await handler(req, res);
   return res;
 }
+
+test('la baja solo envía al archivo la identidad de la sesión confirmada', async t => {
+  const email = 'demo@example.test';
+  const idToken = 'test.' + Buffer.from(JSON.stringify({email, email_verified:true})).toString('base64url') + '.test';
+  const options = { method:'POST', headers:{origin, 'content-type':'application/json'}, idToken, body:{account:email, confirm:true} };
+  const query = {action:'request-deletion'};
+  const reference = 'a'.repeat(24);
+  const upstream = t.mock.method(globalThis, 'fetch', async (url, init) => {
+    assert.equal(url.href, new URL('v1/web/account/deletion-request', api).href);
+    assert.equal(init.headers.Authorization, 'Bearer ' + idToken);
+    assert.equal(init.headers['X-CarDayLog-Confirm'], 'delete-account');
+    return Response.json({reference, requestedAt:120}, {status:202});
+  });
+  assert.equal((await invoke(query, {...options, signedIn:false})).code, 401);
+  assert.equal((await invoke(query, {...options, headers:{origin:'https://other.example'}})).code, 403);
+  assert.equal((await invoke(query, {...options, body:{account:'other@example.test', confirm:true}})).code, 400);
+  assert.equal((await invoke(query, {...options, body:{account:email, confirm:false}})).code, 400);
+  assert.equal(upstream.mock.callCount(), 0);
+  assert.deepEqual((await invoke({action:'deletion-account'}, {idToken})).body, {email});
+  const receipt = await invoke(query, options);
+  assert.equal(receipt.code, 202);
+  assert.equal(receipt.body.reference, reference);
+});
 
 test('sellado ligado al tipo de cookie y a su caducidad', () => {
   const data = { exp: now() + 600, token: 'test' };

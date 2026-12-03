@@ -4,7 +4,7 @@ import { energyDevice, timelineEvent, tripView } from '../lib/read-model.js';
 import { legacyView } from '../lib/legacy-journal.js';
 import { allowedDownload, cookie, flowCookie, now, readCookie, seal, sessionCookie, settings, unseal, validId } from '../lib/security.js';
 import { reviewLogin } from '../lib/review-login.js';
-import { devicePairing } from '../lib/device-pairing.js';
+import { accountLabel, devicePairing } from '../lib/device-pairing.js';
 
 function redirect(res, destination) {
   res.setHeader('Location', destination);
@@ -39,7 +39,7 @@ async function login(req, res, config, action) {
     const state = randomBytes(32).toString('base64url');
     const nonce = randomBytes(32).toString('base64url');
     const pairing = req.query.intent === 'pair';
-    const flow = seal({ state, nonce, codeVerifier, pairing, exp: now() + 600 }, config.key, flowCookie);
+    const flow = seal({ state, nonce, codeVerifier, pairing, deletion: req.query.intent === 'delete-account', exp: now() + 600 }, config.key, flowCookie);
     res.setHeader('Set-Cookie', cookie(flowCookie, flow, 600));
     return redirect(res, client.generateAuthUrl({
       scope: ['openid', 'email'], state, nonce, code_challenge: codeChallenge,
@@ -47,7 +47,7 @@ async function login(req, res, config, action) {
     }));
   }
   const flow = unseal(readCookie(req, flowCookie), config.key, flowCookie);
-  const returnPage = flow?.pairing === true ? '/vincular.html' : '/';
+  const returnPage = flow?.deletion === true ? '/01-eliminar-cuenta.html' : flow?.pairing === true ? '/vincular.html' : '/';
   res.setHeader('Set-Cookie', [cookie(flowCookie), cookie(sessionCookie)]);
   if (!flow || flow.state !== req.query.state) return redirect(res, returnPage + '?access=expired');
   if (req.query.error === 'access_denied') return redirect(res, returnPage + '?access=cancelled');
@@ -78,6 +78,27 @@ export default async function handler(req, res) {
   if (req.headers.host !== new URL(config.origin).host) return error(res, 403);
   const { action, vehicle, document, disposition } = req.query;
   if (action === 'review') return reviewLogin(req, res, config);
+  if (action === 'deletion-account' || action === 'request-deletion') {
+    const submit = action === 'request-deletion';
+    if (req.method !== (submit ? 'POST' : 'GET')) return error(res, 405);
+    if (submit && req.headers.origin !== config.origin) return error(res, 403);
+    const session = unseal(readCookie(req, sessionCookie), config.key, sessionCookie);
+    const email = session && accountLabel(session.token);
+    if (!email) return error(res, 401);
+    if (!submit) return res.json({ email });
+    if (req.headers['content-type']?.split(';')[0] !== 'application/json' ||
+        req.body?.confirm !== true || req.body?.account !== email) return error(res, 400);
+    try {
+      const result = await fetch(new URL('v1/web/account/deletion-request', config.api), {
+        method: 'POST', headers: { Authorization: 'Bearer ' + session.token, 'X-CarDayLog-Confirm': 'delete-account' },
+        redirect: 'error', signal: AbortSignal.timeout(15000)
+      });
+      if (result.status !== 202) return error(res, [401,403,404,503].includes(result.status) ? result.status : 502);
+      const { reference, requestedAt } = await result.json();
+      if (!/^[a-f0-9]{24}$/.test(reference) || !Number.isSafeInteger(requestedAt)) return error(res, 502);
+      return res.status(202).json({ reference, requestedAt });
+    } catch { return error(res, 503); }
+  }
   if (action === 'logout') {
     if (req.method !== 'POST' || req.headers.origin !== config.origin) return error(res, 403);
     res.setHeader('Set-Cookie', [cookie(sessionCookie), cookie(flowCookie)]);

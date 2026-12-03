@@ -3,17 +3,23 @@
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Eliminar mi cuenta · CarDayLog</title><link rel="stylesheet" href="/site.css">
+  <script type="module" src="/account-deletion.js"></script>
 </head>
 <body>
   <header><div class="frame top"><a class="brand" href="/">CarDayLog</a></div></header>
   <main class="frame">
     <h1>Solicitar la eliminación de mi cuenta</h1>
-    <p>Escribe a Ingenieros Web SL desde el correo que usas para entrar en CarDayLog. Indica si quieres eliminar toda la cuenta o solo determinados viajes, vehículos o documentos del archivo.</p>
-    <p><a class="primary" href="mailto:info@ingenierosweb.co?subject=Solicitud%20de%20eliminaci%C3%B3n%20en%20CarDayLog">Enviar solicitud por correo</a></p>
-    <p>También puedes escribir directamente a info@ingenierosweb.co. Para tramitar la solicitud comprobaremos que eres titular del archivo. Basta con identificar la cuenta y el alcance de la solicitud.</p>
-    <h2>Qué se elimina</h2>
-    <p>La baja completa incluye la cuenta del archivo, la vinculación de sus dispositivos y los viajes, ubicaciones, documentos y registros alojados en ese archivo. Si compartes el vehículo, indica qué datos son tuyos para que podamos comprobar su titularidad.</p>
-    <p>Las copias locales del teléfono y las exportaciones siguen bajo tu control. Si elegiste otro servidor en la app, solicita el borrado de sus copias a su administrador.</p>
+    <p>La baja elimina tu cuenta del archivo, las vinculaciones de tus dispositivos y tus viajes, ubicaciones y documentos guardados en el servidor de CarDayLog. Si compartes un vehículo, revisaremos la titularidad para conservar los datos de las demás personas.</p>
+    <p>Ingenieros Web SL tramitará la baja en un máximo de 30 días naturales y te confirmará por correo cuándo se haya completado. Las copias locales del teléfono y los archivos exportados siguen bajo tu control.</p>
+    <p id="status" role="status" aria-live="polite">Comprobando tu sesión…</p>
+    <a id="signin" class="primary" href="/auth/google?intent=delete-account" hidden>Identificarme con Google</a>
+    <form id="request" hidden>
+      <label><input id="confirm" type="checkbox" required> Quiero eliminar toda la cuenta de CarDayLog asociada a <strong id="account"></strong>.</label>
+      <p><button class="primary" type="submit">Confirmar solicitud de baja</button></p>
+      <a href="/auth/google?intent=delete-account">Elegir otra cuenta</a>
+    </form>
+    <noscript>Activa JavaScript para identificarte y confirmar la solicitud.</noscript>
+    <p><a href="/">Volver al garaje</a></p>
     <p><a href="https://furgo.ingenierosweb.co/privacy">Privacidad y datos del vehículo</a></p>
   </main>
 </body>
